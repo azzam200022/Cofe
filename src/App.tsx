@@ -24,8 +24,11 @@ import {
   User as UserIcon,
   X,
 } from 'lucide-react';
-import QRCode from 'qrcode';
 import { AdminDashboard } from './components/AdminDashboard';
+import {
+  generateBrandedQrDataUrl,
+  generateBrandedQrPosterBlob,
+} from './utils/brandedQr';
 import { CartDrawer } from './components/CartDrawer';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { MenuItemCard } from './components/MenuItemCard';
@@ -289,59 +292,25 @@ function StorefrontApp() {
 
   useEffect(() => {
     if (!qrModalOpen || !shareMenuUrl) return;
-    QRCode.toDataURL(shareMenuUrl, {
-      width: 520,
-      margin: 2,
-      errorCorrectionLevel: 'H',
-      color: { dark: '#231712', light: '#FFFFFF' },
-    })
-      .then(setQrDataUrl)
-      .catch(() => setQrDataUrl(''));
+    let cancelled = false;
+    generateBrandedQrDataUrl(shareMenuUrl, { size: 540 })
+      .then((url) => {
+        if (!cancelled) setQrDataUrl(url);
+      })
+      .catch(() => {
+        if (!cancelled) setQrDataUrl('');
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [qrModalOpen, shareMenuUrl]);
 
   async function buildBrandedQrBlob(): Promise<Blob | null> {
-    if (!qrDataUrl) return null;
-    const canvas = document.createElement('canvas');
-    canvas.width = 680;
-    canvas.height = 860;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return null;
-
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    ctx.strokeStyle = '#D6BE9B';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(24, 24, canvas.width - 48, canvas.height - 48);
-
-    ctx.fillStyle = '#231712';
-    ctx.textAlign = 'center';
-    ctx.font = 'bold 32px sans-serif';
-    ctx.fillText(settings.cafeName || 'BIN SALEEM coffee corner', canvas.width / 2, 105);
-
-    ctx.fillStyle = '#9A6B3B';
-    ctx.font = 'bold 24px sans-serif';
-    ctx.fillText('امسح الباركود لعرض المنيو', canvas.width / 2, 158);
-
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const image = new Image();
-      image.onload = () => resolve(image);
-      image.onerror = reject;
-      image.src = qrDataUrl;
-    });
-
-    ctx.drawImage(img, 100, 195, 480, 480);
-
-    ctx.fillStyle = '#5C493E';
-    ctx.font = '20px sans-serif';
-    ctx.fillText('صالة  ·  توصيل  ·  طلب مباشر عبر واتساب', canvas.width / 2, 740);
-
-    ctx.fillStyle = '#786557';
-    ctx.font = '15px monospace';
-    ctx.fillText(shareMenuUrl.slice(0, 56), canvas.width / 2, 795);
-
-    return new Promise((resolve) => {
-      canvas.toBlob((blob) => resolve(blob), 'image/png');
+    return generateBrandedQrPosterBlob({
+      qrDataUrl,
+      cafeName: settings.cafeName || 'BIN SALEEM coffee corner',
+      targetUrl: shareMenuUrl,
+      subtitle: 'امسح الباركود لعرض المنيو',
     });
   }
 

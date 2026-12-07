@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
-import QRCode from 'qrcode';
 import { Check, Copy, Download, Link2, QrCode } from 'lucide-react';
 import { BRAND_LOGO_URL } from '../data/defaultMenu';
+import {
+  generateBrandedQrDataUrl,
+  generateBrandedQrPosterBlob,
+} from '../utils/brandedQr';
 
 interface QrSharePanelProps {
   cafeName: string;
@@ -20,15 +23,7 @@ export function QrSharePanel({ cafeName }: QrSharePanelProps) {
   useEffect(() => {
     if (!cleanBase) return;
     let cancelled = false;
-    QRCode.toDataURL(targetUrl, {
-      width: 560,
-      margin: 2,
-      errorCorrectionLevel: 'H',
-      color: {
-        dark: '#1C1917',
-        light: '#FFFFFF',
-      },
-    })
+    generateBrandedQrDataUrl(targetUrl, { size: 560 })
       .then((url) => {
         if (!cancelled) setQrDataUrl(url);
       })
@@ -51,51 +46,19 @@ export function QrSharePanel({ cafeName }: QrSharePanelProps) {
   }
 
   async function handleDownloadPosterPng() {
-    if (!qrDataUrl) return;
-    const canvas = document.createElement('canvas');
-    canvas.width = 720;
-    canvas.height = 920;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    // Background card
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    // Subtle border
-    ctx.strokeStyle = '#E7E5E4';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(24, 24, canvas.width - 48, canvas.height - 48);
-
-    // Title
-    ctx.fillStyle = '#1C1917';
-    ctx.textAlign = 'center';
-    ctx.font = 'bold 34px sans-serif';
-    ctx.fillText(cafeName || 'BIN SALEEM coffee corner', canvas.width / 2, 110);
-
-    // Subtitle
-    ctx.fillStyle = '#9A5B25';
-    ctx.font = 'bold 26px sans-serif';
-    ctx.fillText('امسح الباركود لعرض المنيو والطلب', canvas.width / 2, 165);
-
-    // Draw QR image
-    const img = new Image();
-    img.onload = () => {
-      ctx.drawImage(img, 110, 210, 500, 500);
-      ctx.fillStyle = '#57534E';
-      ctx.font = '22px sans-serif';
-      ctx.fillText('صالة  ·  توصيل  ·  واتساب مباشر', canvas.width / 2, 775);
-
-      ctx.fillStyle = '#78716C';
-      ctx.font = '16px monospace';
-      ctx.fillText(targetUrl.slice(0, 58), canvas.width / 2, 835);
-
-      const link = document.createElement('a');
-      link.download = 'bin-saleem-menu-qr.png';
-      link.href = canvas.toDataURL('image/png');
-      link.click();
-    };
-    img.src = qrDataUrl;
+    const blob = await generateBrandedQrPosterBlob({
+      qrDataUrl,
+      cafeName,
+      targetUrl,
+      subtitle: 'امسح الباركود لعرض المنيو والطلب',
+    });
+    if (!blob) return;
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.download = 'bin-saleem-menu-qr.png';
+    link.href = url;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   return (
@@ -110,7 +73,7 @@ export function QrSharePanel({ cafeName }: QrSharePanelProps) {
         </div>
 
         <p className="text-xs text-[#57534E] leading-relaxed">
-          باركود واحد موحّد لجميع الطاولات والزبائن يفتح المنيو مباشرة للطلب داخل الصالة أو التوصيل.
+          باركود واحد احترافي مدمج بشعار المقهى في المنتصف لجميع الطاولات والزبائن يفتح المنيو مباشرة.
         </p>
 
         <div>
@@ -172,7 +135,7 @@ export function QrSharePanel({ cafeName }: QrSharePanelProps) {
 
       {/* Printable Preview Card */}
       <div className="lg:col-span-5 bg-white border border-[#E7E5E4] rounded-2xl p-6 text-center space-y-4">
-        <div className="w-16 h-16 mx-auto rounded-full overflow-hidden border border-[#E7E5E4] bg-white">
+        <div className="w-16 h-16 mx-auto rounded-full overflow-hidden border border-[#D6BE9B] bg-white">
           <img
             src={BRAND_LOGO_URL}
             alt={cafeName}
@@ -186,15 +149,15 @@ export function QrSharePanel({ cafeName }: QrSharePanelProps) {
           </p>
         </div>
 
-        <div className="inline-block p-3 bg-white border border-[#E7E5E4] rounded-xl">
+        <div className="inline-block p-3 bg-white border border-[#EAE1D6] rounded-2xl shadow-xs">
           {qrDataUrl ? (
             <img
               src={qrDataUrl}
               alt="QR Code"
-              className="w-52 h-52 mx-auto"
+              className="w-56 h-56 mx-auto rounded-lg"
             />
           ) : (
-            <div className="w-52 h-52 flex items-center justify-center text-xs text-[#78716C]">
+            <div className="w-56 h-56 flex items-center justify-center text-xs text-[#78716C]">
               جاري التوليد...
             </div>
           )}
