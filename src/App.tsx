@@ -61,8 +61,15 @@ const CUSTOMER_ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
   cancelled: 'ملغي',
 };
 
+const ADMIN_SESSION_KEY = 'bin_saleem_admin_session';
+
 function StorefrontApp() {
-  const [viewMode, setViewMode] = useState<'menu' | 'admin'>('menu');
+  const [viewMode, setViewMode] = useState<'menu' | 'admin'>(() => {
+    if (typeof window === 'undefined') return 'menu';
+    return window.localStorage.getItem(ADMIN_SESSION_KEY) === '1'
+      ? 'admin'
+      : 'menu';
+  });
   const [loading, setLoading] = useState(true);
 
   const [settings, setSettings] = useState<CafeSettings>(DEFAULT_SETTINGS);
@@ -113,9 +120,24 @@ function StorefrontApp() {
           loadCustomerRemoteOrders(currentUser.uid),
         ]);
         setIsAdminAccount(adminAccess);
+        if (!adminAccess) {
+          if (typeof window !== 'undefined') {
+            window.localStorage.removeItem(ADMIN_SESSION_KEY);
+          }
+          setViewMode('menu');
+        } else if (
+          typeof window !== 'undefined' &&
+          window.localStorage.getItem(ADMIN_SESSION_KEY) === '1'
+        ) {
+          setViewMode('admin');
+        }
       } else {
         setIsAdminAccount(false);
         setRemoteOrders([]);
+        if (typeof window !== 'undefined') {
+          window.localStorage.removeItem(ADMIN_SESSION_KEY);
+        }
+        setViewMode('menu');
       }
     });
     return unsub;
@@ -148,8 +170,14 @@ function StorefrontApp() {
       setIsAdminAccount(adminAccess);
       setAccountModalOpen(false);
       if (adminAccess) {
+        if (typeof window !== 'undefined') {
+          window.localStorage.setItem(ADMIN_SESSION_KEY, '1');
+        }
         setViewMode('admin');
       } else {
+        if (typeof window !== 'undefined') {
+          window.localStorage.removeItem(ADMIN_SESSION_KEY);
+        }
         setViewMode('menu');
       }
     } catch (err) {
@@ -179,6 +207,10 @@ function StorefrontApp() {
     setAuthError(null);
     try {
       await signOut(auth);
+      if (typeof window !== 'undefined') {
+        window.localStorage.removeItem(ADMIN_SESSION_KEY);
+      }
+      setViewMode('menu');
       setAccountModalOpen(false);
     } finally {
       setAuthLoading(false);
@@ -470,7 +502,12 @@ function StorefrontApp() {
   if (viewMode === 'admin') {
     return (
       <AdminDashboard
-        onBackToMenu={() => setViewMode('menu')}
+        onBackToMenu={() => {
+          if (typeof window !== 'undefined') {
+            window.localStorage.removeItem(ADMIN_SESSION_KEY);
+          }
+          setViewMode('menu');
+        }}
         onDataChanged={loadStorefront}
       />
     );

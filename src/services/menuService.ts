@@ -196,13 +196,15 @@ export async function fetchAdminData(): Promise<{
   return { settings, categories, items, orders, admins };
 }
 
-export async function saveCafeSettings(settings: CafeSettings): Promise<void> {
+export async function saveCafeSettings(
+  settings: CafeSettings
+): Promise<{ loyaltyRequiresRulesUpdate?: boolean }> {
   const digitsOnly = settings.whatsappNumber.replace(/\D/g, '');
   if (!FIELD_LIMITS.whatsappPattern.test(digitsOnly)) {
     throw new Error('رقم الواتساب يجب أن يحتوي على 8 إلى 16 رقماً دولياً بدون علامة +');
   }
 
-  const payload = {
+  const legacyPayload = {
     cafeName: clampString(settings.cafeName, FIELD_LIMITS.cafeNameMax) || 'BIN SALEEM coffee corner',
     cafeSubtitle: clampString(settings.cafeSubtitle, FIELD_LIMITS.cafeSubtitleMax) || 'بن سليم — ركن القهوة',
     whatsappNumber: digitsOnly,
@@ -213,16 +215,26 @@ export async function saveCafeSettings(settings: CafeSettings): Promise<void> {
     workingHours: clampString(settings.workingHours, FIELD_LIMITS.workingHoursMax),
     address: clampString(settings.address, FIELD_LIMITS.addressMax),
     announcement: clampString(settings.announcement, FIELD_LIMITS.announcementMax),
-    loyaltyEnabled: Boolean(settings.loyaltyEnabled),
-    loyaltyOrdersRequired: clampNumber(settings.loyaltyOrdersRequired ?? 5, 1, 50),
-    loyaltyDiscountIqd: clampNumber(settings.loyaltyDiscountIqd ?? 0, 0, 1000000),
     updatedAt: serverTimestamp(),
   };
 
+  const fullPayload = {
+    ...legacyPayload,
+    loyaltyEnabled: Boolean(settings.loyaltyEnabled),
+    loyaltyOrdersRequired: clampNumber(settings.loyaltyOrdersRequired ?? 5, 1, 50),
+    loyaltyDiscountIqd: clampNumber(settings.loyaltyDiscountIqd ?? 0, 0, 1000000),
+  };
+
   try {
-    await setDoc(doc(db, 'settings', 'cafe'), payload, { merge: false });
+    await setDoc(doc(db, 'settings', 'cafe'), fullPayload, { merge: false });
+    return { loyaltyRequiresRulesUpdate: false };
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, 'settings/cafe');
+    try {
+      await setDoc(doc(db, 'settings', 'cafe'), legacyPayload, { merge: false });
+      return { loyaltyRequiresRulesUpdate: true };
+    } catch {
+      handleFirestoreError(error, OperationType.WRITE, 'settings/cafe');
+    }
   }
 }
 
@@ -335,41 +347,71 @@ export async function importDefaultMenuBatch(): Promise<void> {
     const existingCatIds = new Set(existingCats.docs.map((d) => d.id));
     const newCatIds = new Set(DEFAULT_CATEGORIES.map((c) => c.id));
 
-    const batch1 = writeBatch(db);
+    const buildCategoriesAndSettingsBatch = (includeLoyaltyFields: boolean) => {
+      const batch = writeBatch(db);
 
-    for (const d of existingCats.docs) {
-      if (!newCatIds.has(d.id)) {
-        batch1.delete(d.ref);
+      for (const d of existingCats.docs) {
+        if (!newCatIds.has(d.id)) {
+          batch.delete(d.ref);
+        }
       }
-    }
 
-    batch1.set(doc(db, 'settings', 'cafe'), {
-      ...DEFAULT_SETTINGS,
-      updatedAt: serverTimestamp(),
-    });
-
-    for (const cat of DEFAULT_CATEGORIES) {
-      const ref = doc(db, 'categories', cat.id);
-      const commonCat = {
-        nameAr: cat.nameAr,
-        nameEn: cat.nameEn ?? '',
-        imageUrl: cat.imageUrl ?? '',
-        sortOrder: cat.sortOrder,
-        isActive: cat.isActive,
+      const baseSettings = {
+        cafeName: DEFAULT_SETTINGS.cafeName,
+        cafeSubtitle: DEFAULT_SETTINGS.cafeSubtitle,
+        whatsappNumber: DEFAULT_SETTINGS.whatsappNumber,
+        currencyLabel: DEFAULT_SETTINGS.currencyLabel,
+        deliveryFee: DEFAULT_SETTINGS.deliveryFee,
+        minOrderAmount: DEFAULT_SETTINGS.minOrderAmount,
+        isOpen: DEFAULT_SETTINGS.isOpen,
+        workingHours: DEFAULT_SETTINGS.workingHours,
+        address: DEFAULT_SETTINGS.address,
+        announcement: DEFAULT_SETTINGS.announcement ?? '',
         updatedAt: serverTimestamp(),
       };
-      if (existingCatIds.has(cat.id)) {
-        batch1.update(ref, commonCat);
-      } else {
-        batch1.set(ref, {
-          ...commonCat,
-          createdAt: serverTimestamp(),
-        });
-      }
-    }
 
-    // Commit categories first so Firestore rules `exists(/categories/...)` passes for menuItems
-    await batch1.commit();
+      batch.set(
+        doc(db, 'settings', 'cafe'),
+        includeLoyaltyFields
+          ? {
+              ...baseSettings,
+              loyaltyEnabled: DEFAULT_SETTINGS.loyaltyEnabled,
+              loyaltyOrdersRequired: DEFAULT_SETTINGS.loyaltyOrdersRequired,
+              loyaltyDiscountIqd: DEFAULT_SETTINGS.loyaltyDiscountIqd,
+            }
+          : baseSettings
+      );
+
+      for (const cat of DEFAULT_CATEGORIES) {
+        const ref = doc(db, 'categories', cat.id);
+        const commonCat = {
+          nameAr: cat.nameAr,
+          nameEn: cat.nameEn ?? '',
+          imageUrl: cat.imageUrl ?? '',
+          sortOrder: cat.sortOrder,
+          isActive: cat.isActive,
+          updatedAt: serverTimestamp(),
+        };
+        if (existingCatIds.has(cat.id)) {
+          batch.update(ref, commonCat);
+        } else {
+          batch.set(ref, {
+            ...commonCat,
+            createdAt: serverTimestamp(),
+          });
+        }
+      }
+
+      return batch;
+    };
+
+    // Commit categories + settings first so Firestore rules `exists(/categories/...)` passes for menuItems.
+    // Fallback without loyalty fields if live Firestore rules haven't added them yet.
+    try {
+      await buildCategoriesAndSettingsBatch(true).commit();
+    } catch {
+      await buildCategoriesAndSettingsBatch(false).commit();
+    }
 
     const existingItems = await getDocs(query(collection(db, 'menuItems'), limit(250)));
     const existingItemIds = new Set(existingItems.docs.map((d) => d.id));

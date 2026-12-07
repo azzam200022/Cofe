@@ -132,6 +132,7 @@ export function AdminDashboard({
   const [savingAction, setSavingAction] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [imageUploadError, setImageUploadError] = useState<string | null>(null);
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (currentUser) => {
@@ -205,12 +206,18 @@ export function AdminDashboard({
       onDataChanged();
       notifySuccess('تم استيراد المنيو الكامل والأقسام إلى قاعدة البيانات بنجاح.');
     } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : 'فشل استيراد المنيو الافتراضي.'
-      );
+      setErrorMessage(formatAdminError(err, 'فشل استيراد المنيو الافتراضي.'));
     } finally {
       setSavingAction(false);
     }
+  }
+
+  function formatAdminError(err: unknown, fallback: string): string {
+    const raw = err instanceof Error ? err.message : fallback;
+    if (raw.includes('Missing or insufficient permissions') || raw.includes('permission-denied')) {
+      return 'تعذر الحفظ بسبب صلاحيات قاعدة البيانات (Firestore Rules). تأكد من تحديث ونشر ملف firestore.rules في لوحة Firebase.';
+    }
+    return raw;
   }
 
   function openNewItemModal() {
@@ -434,11 +441,17 @@ export function AdminDashboard({
     setSavingAction(true);
     setErrorMessage(null);
     try {
-      await saveCafeSettings(settings);
+      const result = await saveCafeSettings(settings);
       onDataChanged();
-      notifySuccess('تم حفظ إعدادات المقهى والواتساب بنجاح.');
+      if (result.loyaltyRequiresRulesUpdate) {
+        notifySuccess(
+          'تم حفظ إعدادات المقهى، لكن لتفعيل حفظ حقول فعالية التخفيض في القاعدة يرجى نشر ملف firestore.rules المحدث.'
+        );
+      } else {
+        notifySuccess('تم حفظ إعدادات المقهى والواتساب بنجاح.');
+      }
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'تعذر حفظ الإعدادات.');
+      setErrorMessage(formatAdminError(err, 'تعذر حفظ الإعدادات.'));
     } finally {
       setSavingAction(false);
     }
@@ -552,7 +565,7 @@ export function AdminDashboard({
     .reduce((sum, o) => sum + (o.totalIqd || 0), 0);
 
   return (
-    <div className="min-h-screen bg-[#FAF9F7] flex flex-col lg:flex-row">
+    <div className="min-h-screen bg-[#FAF9F7] flex flex-col lg:flex-row overflow-x-hidden">
       {/* Sidebar (260px on desktop) */}
       <aside className="lg:w-[260px] shrink-0 bg-white border-b lg:border-b-0 lg:border-l border-[#E7E5E4] flex flex-col justify-between">
         <div className="p-5 space-y-6">
@@ -612,19 +625,11 @@ export function AdminDashboard({
         <div className="hidden lg:flex flex-col gap-2 p-5 border-t border-[#F5F5F4]">
           <button
             type="button"
-            onClick={onBackToMenu}
-            className="w-full px-3.5 py-2.5 text-sm font-medium text-[#1C1917] bg-[#FAF9F7] border border-[#E7E5E4] hover:bg-[#F5F5F4] rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <ArrowRight className="w-4 h-4" />
-            <span>معاينة المنيو العام</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="w-full px-3.5 py-2 text-xs font-medium text-[#78716C] hover:text-red-700 flex items-center justify-center gap-1.5 cursor-pointer"
+            onClick={() => setLogoutConfirmOpen(true)}
+            className="w-full px-3.5 py-2.5 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
-            <span>تسجيل الخروج</span>
+            <span>تسجيل الخروج من لوحة التحكم</span>
           </button>
         </div>
       </aside>
@@ -648,10 +653,11 @@ export function AdminDashboard({
           <div className="flex items-center gap-2.5 shrink-0">
             <button
               type="button"
-              onClick={onBackToMenu}
-              className="lg:hidden px-3 py-2 text-xs font-medium bg-[#FAF9F7] border border-[#E7E5E4] rounded-lg whitespace-nowrap"
+              onClick={() => setLogoutConfirmOpen(true)}
+              className="lg:hidden px-3 py-2 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg whitespace-nowrap flex items-center gap-1 cursor-pointer"
             >
-              معاينة المنيو
+              <LogOut className="w-3.5 h-3.5" />
+              <span>خروج</span>
             </button>
             {activeTab === 'items' && (
               <button
@@ -677,75 +683,62 @@ export function AdminDashboard({
         </header>
 
         <div className="p-6 max-w-6xl w-full mx-auto space-y-6">
-          {/* KPI Summary Strip */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white border border-[#E7E5E4] rounded-xl p-4">
-              <div className="text-xs text-[#78716C] mb-1">إجمالي الأصناف</div>
-              <div className="font-mono-num text-xl font-bold text-[#1C1917]">
-                {items.length}
-              </div>
-            </div>
-            <div className="bg-white border border-[#E7E5E4] rounded-xl p-4">
-              <div className="text-xs text-[#78716C] mb-1">الأصناف المتوفرة</div>
-              <div className="font-mono-num text-xl font-bold text-[#15803D]">
-                {availableItemsCount}
-              </div>
-            </div>
-            <div className="bg-white border border-[#E7E5E4] rounded-xl p-4">
-              <div className="text-xs text-[#78716C] mb-1">طلبات جديدة</div>
-              <div className="font-mono-num text-xl font-bold text-[#9A5B25]">
-                {newOrdersCount}
-              </div>
-            </div>
-            <div className="bg-white border border-[#E7E5E4] rounded-xl p-4">
-              <div className="text-xs text-[#78716C] mb-1">مجموع الطلبات المسجلة</div>
-              <div className="font-mono-num text-xl font-bold text-[#1C1917]">
-                {formatIqd(completedRevenue, settings.currencyLabel)}
-              </div>
-            </div>
-          </div>
-
           {statusMessage && (
-            <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-sm text-emerald-800">
+            <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-sm text-emerald-800 break-words">
               {statusMessage}
             </div>
           )}
           {errorMessage && (
-            <div className="p-3.5 bg-red-50 border border-red-200 rounded-xl text-sm text-red-700">
+            <div className="p-3.5 bg-red-50 border border-red-200 rounded-xl text-sm text-red-700 break-words overflow-hidden">
               {errorMessage}
-            </div>
-          )}
-
-          {/* Seed Starter Menu Prompt if DB is empty */}
-          {!loading && categories.length === 0 && items.length === 0 && (
-            <div className="bg-white border border-[#E7E5E4] rounded-xl p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-              <div className="space-y-1">
-                <h2 className="text-base font-bold text-[#1C1917]">
-                  قاعدة البيانات فارغة حالياً
-                </h2>
-                <p className="text-sm text-[#57534E]">
-                  يمكنك استيراد منيو بن سليم الكامل (13 قسم و 113 صنف بالأسعار العراقية) بنقرة واحدة لتبدأ التعديل عليه مباشرة.
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={savingAction}
-                onClick={handleImportStarterMenu}
-                className="px-5 py-2.5 bg-[#9A5B25] hover:bg-[#7C471B] text-white text-sm font-bold rounded-xl transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Database className="w-4 h-4" />
-                <span>
-                  {savingAction
-                    ? 'جاري الاستيراد...'
-                    : 'استيراد المنيو الكامل (113 صنف)'}
-                </span>
-              </button>
             </div>
           )}
 
           {/* TAB 1: MENU ITEMS */}
           {activeTab === 'items' && (
             <section className="space-y-4">
+              {/* Items KPI Summary */}
+              <div className="grid grid-cols-2 gap-4">
+                <div className="bg-white border border-[#E7E5E4] rounded-xl p-4">
+                  <div className="text-xs text-[#78716C] mb-1">إجمالي الأصناف</div>
+                  <div className="font-mono-num text-xl font-bold text-[#1C1917]">
+                    {items.length}
+                  </div>
+                </div>
+                <div className="bg-white border border-[#E7E5E4] rounded-xl p-4">
+                  <div className="text-xs text-[#78716C] mb-1">الأصناف المتوفرة</div>
+                  <div className="font-mono-num text-xl font-bold text-[#15803D]">
+                    {availableItemsCount}
+                  </div>
+                </div>
+              </div>
+
+              {/* Seed Starter Menu Prompt if DB is empty */}
+              {!loading && categories.length === 0 && items.length === 0 && (
+                <div className="bg-white border border-[#E7E5E4] rounded-xl p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <h2 className="text-base font-bold text-[#1C1917]">
+                      قاعدة البيانات فارغة حالياً
+                    </h2>
+                    <p className="text-sm text-[#57534E]">
+                      يمكنك استيراد منيو بن سليم الكامل (13 قسم و 113 صنف بالأسعار العراقية) بنقرة واحدة لتبدأ التعديل عليه مباشرة.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={savingAction}
+                    onClick={handleImportStarterMenu}
+                    className="px-5 py-2.5 bg-[#9A5B25] hover:bg-[#7C471B] text-white text-sm font-bold rounded-xl transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Database className="w-4 h-4" />
+                    <span>
+                      {savingAction
+                        ? 'جاري الاستيراد...'
+                        : 'استيراد المنيو الكامل (113 صنف)'}
+                    </span>
+                  </button>
+                </div>
+              )}
               <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
                 <div className="relative flex-1 max-w-md">
                   <Search className="w-4 h-4 text-[#78716C] absolute right-3.5 top-1/2 -translate-y-1/2" />
@@ -982,6 +975,21 @@ export function AdminDashboard({
           {/* TAB 3: ORDERS */}
           {activeTab === 'orders' && (
             <section className="space-y-4">
+              <div className="grid grid-cols-2 gap-4">
+                <div className="bg-white border border-[#E7E5E4] rounded-xl p-4">
+                  <div className="text-xs text-[#78716C] mb-1">طلبات جديدة</div>
+                  <div className="font-mono-num text-xl font-bold text-[#9A5B25]">
+                    {newOrdersCount}
+                  </div>
+                </div>
+                <div className="bg-white border border-[#E7E5E4] rounded-xl p-4">
+                  <div className="text-xs text-[#78716C] mb-1">مجموع الطلبات المسجلة</div>
+                  <div className="font-mono-num text-xl font-bold text-[#1C1917]">
+                    {formatIqd(completedRevenue, settings.currencyLabel)}
+                  </div>
+                </div>
+              </div>
+
               <div className="flex items-center gap-1.5 p-1 bg-white border border-[#E7E5E4] rounded-lg w-fit overflow-x-auto">
                 {(
                   [
@@ -1846,6 +1854,55 @@ export function AdminDashboard({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {/* Confirmed Logout Modal */}
+      {logoutConfirmOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="تأكيد الخروج من لوحة التحكم"
+        >
+          <div className="bg-white border border-[#E7E5E4] rounded-2xl max-w-sm w-full p-6 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between border-b border-[#F5F5F4] pb-3">
+              <h3 className="text-base font-bold text-[#1C1917]">
+                تأكيد الخروج من لوحة التحكم
+              </h3>
+              <button
+                type="button"
+                onClick={() => setLogoutConfirmOpen(false)}
+                aria-label="إغلاق"
+                className="p-1 text-[#78716C] hover:text-[#1C1917] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-sm text-[#57534E] leading-relaxed">
+              هل أنت متأكد من تسجيل الخروج والخروج من لوحة التحكم؟ لن يتم الخروج من اللوحة إلا بعد الضغط على زر الموافقة.
+            </p>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setLogoutConfirmOpen(false)}
+                className="px-4 py-2 text-xs font-semibold text-[#57534E] bg-[#FAF9F7] border border-[#E7E5E4] hover:bg-[#F5F5F4] rounded-lg cursor-pointer"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLogoutConfirmOpen(false);
+                  void handleLogout();
+                }}
+                className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer"
+              >
+                موافق — خروج من لوحة التحكم
+              </button>
+            </div>
           </div>
         </div>
       )}
