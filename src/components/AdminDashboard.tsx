@@ -584,7 +584,7 @@ export function AdminDashboard({
                   label: `الطلبات (${newOrdersCount} جديد)`,
                   icon: ShoppingBag,
                 },
-                { id: 'qrcode', label: 'باركود المنيو والروابط', icon: QrCode },
+                { id: 'qrcode', label: 'باركود المنيو', icon: QrCode },
                 { id: 'settings', label: 'إعدادات الواتساب والمقهى', icon: Settings },
               ] as const
             ).map((tab) => {
@@ -640,7 +640,7 @@ export function AdminDashboard({
               {activeTab === 'items' && 'إدارة أصناف القهوة والمعجنات'}
               {activeTab === 'categories' && 'إدارة أقسام المنيو'}
               {activeTab === 'orders' && 'سجل طلبات الواتساب'}
-              {activeTab === 'qrcode' && 'باركود المنيو وروابط الطاولات'}
+              {activeTab === 'qrcode' && 'باركود المنيو الإلكتروني'}
               {activeTab === 'settings' && 'إعدادات المقهى والتوصيل'}
             </span>
           </div>

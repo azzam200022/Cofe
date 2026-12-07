@@ -11,16 +11,11 @@ export function QrSharePanel({ cafeName }: QrSharePanelProps) {
   const defaultOrigin =
     typeof window !== 'undefined' ? window.location.origin : '';
   const [baseUrl, setBaseUrl] = useState(defaultOrigin);
-  const [qrMode, setQrMode] = useState<'general' | 'table'>('general');
-  const [tableNumber, setTableNumber] = useState('1');
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [copied, setCopied] = useState(false);
 
   const cleanBase = baseUrl.trim().replace(/\/+$/, '');
-  const targetUrl =
-    qrMode === 'table' && tableNumber.trim()
-      ? `${cleanBase}/?table=${encodeURIComponent(tableNumber.trim())}`
-      : `${cleanBase}/`;
+  const targetUrl = `${cleanBase}/`;
 
   useEffect(() => {
     if (!cleanBase) return;
@@ -81,11 +76,7 @@ export function QrSharePanel({ cafeName }: QrSharePanelProps) {
     // Subtitle
     ctx.fillStyle = '#9A5B25';
     ctx.font = 'bold 26px sans-serif';
-    const labelText =
-      qrMode === 'table' && tableNumber.trim()
-        ? `طاولة رقم ${tableNumber.trim()} — امسح الباركود للطلب`
-        : 'امسح الباركود لعرض المنيو والطلب';
-    ctx.fillText(labelText, canvas.width / 2, 165);
+    ctx.fillText('امسح الباركود لعرض المنيو والطلب', canvas.width / 2, 165);
 
     // Draw QR image
     const img = new Image();
@@ -100,10 +91,7 @@ export function QrSharePanel({ cafeName }: QrSharePanelProps) {
       ctx.fillText(targetUrl.slice(0, 58), canvas.width / 2, 835);
 
       const link = document.createElement('a');
-      link.download =
-        qrMode === 'table' && tableNumber.trim()
-          ? `bin-saleem-table-${tableNumber.trim()}-qr.png`
-          : 'bin-saleem-menu-qr.png';
+      link.download = 'bin-saleem-menu-qr.png';
       link.href = canvas.toDataURL('image/png');
       link.click();
     };
@@ -117,58 +105,13 @@ export function QrSharePanel({ cafeName }: QrSharePanelProps) {
         <div className="flex items-center gap-2.5 pb-3 border-b border-[#F5F5F4]">
           <QrCode className="w-5 h-5 text-[#9A5B25]" aria-hidden="true" />
           <h2 className="text-base font-bold text-[#1C1917]">
-            باركود المنيو وروابط الطاولات
+            باركود المنيو الإلكتروني
           </h2>
         </div>
 
-        <div className="space-y-2">
-          <label className="block text-xs font-semibold text-[#57534E]">
-            نوع الباركود
-          </label>
-          <div className="grid grid-cols-2 gap-2 p-1 bg-[#F5F5F4] rounded-lg border border-[#E7E5E4]">
-            <button
-              type="button"
-              onClick={() => setQrMode('general')}
-              className={`py-2.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
-                qrMode === 'general'
-                  ? 'bg-white text-[#1C1917] shadow-xs'
-                  : 'text-[#57534E] hover:text-[#1C1917]'
-              }`}
-            >
-              رابط المنيو العام
-            </button>
-            <button
-              type="button"
-              onClick={() => setQrMode('table')}
-              className={`py-2.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
-                qrMode === 'table'
-                  ? 'bg-white text-[#1C1917] shadow-xs'
-                  : 'text-[#57534E] hover:text-[#1C1917]'
-              }`}
-            >
-              باركود لطاولة محددة (الصالة)
-            </button>
-          </div>
-        </div>
-
-        {qrMode === 'table' && (
-          <div>
-            <label className="block text-xs font-semibold text-[#57534E] mb-1">
-              رقم الطاولة
-            </label>
-            <input
-              type="text"
-              maxLength={12}
-              value={tableNumber}
-              onChange={(e) => setTableNumber(e.target.value)}
-              placeholder="مثال: 5"
-              className="w-full px-3.5 py-2.5 text-sm font-mono-num bg-[#FAF9F7] border border-[#E7E5E4] rounded-lg focus:outline-none focus:border-[#9A5B25]"
-            />
-            <p className="text-[11px] text-[#78716C] mt-1">
-              عند مسح هذا الباركود سيتم اختيار «صالة» وتعبئة رقم الطاولة تلقائياً للزبون.
-            </p>
-          </div>
-        )}
+        <p className="text-xs text-[#57534E] leading-relaxed">
+          باركود واحد موحّد لجميع الطاولات والزبائن يفتح المنيو مباشرة للطلب داخل الصالة أو التوصيل.
+        </p>
 
         <div>
           <label className="block text-xs font-semibold text-[#57534E] mb-1">
@@ -239,9 +182,7 @@ export function QrSharePanel({ cafeName }: QrSharePanelProps) {
         <div>
           <h3 className="text-base font-bold text-[#1C1917]">{cafeName}</h3>
           <p className="text-xs text-[#9A5B25] font-semibold mt-0.5">
-            {qrMode === 'table' && tableNumber.trim()
-              ? `طاولة رقم ${tableNumber.trim()}`
-              : 'امسح الباركود لعرض المنيو'}
+            امسح الباركود لعرض المنيو
           </p>
         </div>
 

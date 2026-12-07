@@ -21,7 +21,6 @@ interface CartDrawerProps {
   onClose: () => void;
   cartItems: CartItem[];
   settings: CafeSettings;
-  initialTable?: string;
   customerUser?: User | null;
   loyaltyProgressCount?: number;
   onCustomerSignIn?: () => Promise<void>;
@@ -44,7 +43,6 @@ export function CartDrawer({
   onClose,
   cartItems,
   settings,
-  initialTable,
   customerUser,
   loyaltyProgressCount = 0,
   onCustomerSignIn,
@@ -58,10 +56,8 @@ export function CartDrawer({
     () => customerUser?.displayName?.trim() ?? ''
   );
   const [customerPhone, setCustomerPhone] = useState('');
-  const [orderType, setOrderType] = useState<OrderType>(
-    initialTable ? 'dine_in' : 'dine_in'
-  );
-  const [addressOrTable, setAddressOrTable] = useState(initialTable ?? '');
+  const [orderType, setOrderType] = useState<OrderType>('dine_in');
+  const [addressOrTable, setAddressOrTable] = useState('');
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);

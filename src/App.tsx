@@ -76,11 +76,6 @@ function StorefrontApp() {
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
 
-  const [scannedTable] = useState<string>(() => {
-    if (typeof window === 'undefined') return '';
-    const params = new URLSearchParams(window.location.search);
-    return (params.get('table') ?? '').trim().slice(0, 20);
-  });
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [qrCopied, setQrCopied] = useState(false);
@@ -257,10 +252,8 @@ function StorefrontApp() {
 
   const shareMenuUrl = useMemo(() => {
     if (typeof window === 'undefined') return '';
-    return scannedTable
-      ? `${window.location.origin}/?table=${encodeURIComponent(scannedTable)}`
-      : `${window.location.origin}/`;
-  }, [scannedTable]);
+    return `${window.location.origin}/`;
+  }, []);
 
   useEffect(() => {
     if (!qrModalOpen || !shareMenuUrl) return;
@@ -296,11 +289,7 @@ function StorefrontApp() {
 
     ctx.fillStyle = '#9A6B3B';
     ctx.font = 'bold 24px sans-serif';
-    ctx.fillText(
-      scannedTable ? `طاولة رقم ${scannedTable} — امسح الباركود` : 'امسح الباركود لعرض المنيو',
-      canvas.width / 2,
-      158
-    );
+    ctx.fillText('امسح الباركود لعرض المنيو', canvas.width / 2, 158);
 
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const image = new Image();
@@ -330,9 +319,7 @@ function StorefrontApp() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = scannedTable
-      ? `bin-saleem-table-${scannedTable}-qr.png`
-      : 'bin-saleem-menu-qr.png';
+    link.download = 'bin-saleem-menu-qr.png';
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -651,11 +638,6 @@ function StorefrontApp() {
                     <QrCode className="w-4 h-4 text-[#D6BE9B]" aria-hidden="true" />
                     <span>باركود المنيو</span>
                   </button>
-                  {scannedTable && (
-                    <span className="text-xs text-[#D6BE9B] font-medium">
-                      طاولة رقم {scannedTable}
-                    </span>
-                  )}
                 </div>
               </div>
 
@@ -1171,7 +1153,6 @@ function StorefrontApp() {
         onClose={() => setCartOpen(false)}
         cartItems={cartItems}
         settings={settings}
-        initialTable={scannedTable}
         customerUser={customerUser}
         loyaltyProgressCount={loyaltyProgressCount}
         onCustomerSignIn={handleCustomerSignIn}
@@ -1212,9 +1193,7 @@ function StorefrontApp() {
             )}
 
             <p className="text-xs text-[#5C493E]">
-              {scannedTable
-                ? `باركود طاولة رقم ${scannedTable} — امسحه أو شاركه مع أصدقائك على الطاولة.`
-                : `امسح الباركود أو نزّله وشاركه لفتح منيو ${settings.cafeName}.`}
+              {`امسح الباركود أو نزّله وشاركه لفتح منيو ${settings.cafeName}.`}
             </p>
 
             <div className="space-y-2.5 pt-1">
