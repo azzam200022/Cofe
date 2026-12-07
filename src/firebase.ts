@@ -1,12 +1,35 @@
+import { getAnalytics, isSupported } from 'firebase/analytics';
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
+
+const firebaseConfig = {
+  apiKey: 'AIzaSyC3vG8YqaNyrviw0UPEARVLsa5PFNRcPGc',
+  authDomain: 'market-bin-saleem.firebaseapp.com',
+  databaseURL: 'https://market-bin-saleem-default-rtdb.firebaseio.com',
+  projectId: 'market-bin-saleem',
+  storageBucket: 'market-bin-saleem.firebasestorage.app',
+  messagingSenderId: '43746876931',
+  appId: '1:43746876931:web:19bffbb0e5436bf0813836',
+  measurementId: 'G-3VZ65HZYHZ',
+};
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db = getFirestore(app);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
+
+if (typeof window !== 'undefined') {
+  isSupported()
+    .then((supported) => {
+      if (supported) {
+        getAnalytics(app);
+      }
+    })
+    .catch(() => {
+      // Analytics is optional in restricted browser/iframe contexts
+    });
+}
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'zzam8160@gmail.com';
 
