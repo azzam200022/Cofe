@@ -1,0 +1,335 @@
+{
+  "entities": {
+    "CafeSettings": {
+      "title": "CafeSettings",
+      "description": "Public storefront configuration, WhatsApp ordering number, delivery fee, and working hours for BIN SALEEM coffee corner.",
+      "type": "object",
+      "properties": {
+        "cafeName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Display brand name of the cafe."
+        },
+        "cafeSubtitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Arabic tagline for the coffee corner."
+        },
+        "whatsappNumber": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16,
+          "pattern": "^[0-9]{8,16}$",
+          "description": "International WhatsApp phone number digits without + (e.g. 9647700000000)."
+        },
+        "currencyLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20,
+          "description": "Currency symbol/label in Arabic (د.ع)."
+        },
+        "deliveryFee": {
+          "type": "number",
+          "description": "Standard delivery fee in Iraqi Dinar (IQD)."
+        },
+        "minOrderAmount": {
+          "type": "number",
+          "description": "Minimum order amount in Iraqi Dinar (IQD)."
+        },
+        "isOpen": {
+          "type": "boolean",
+          "description": "Whether the cafe is currently accepting orders."
+        },
+        "workingHours": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Operating hours in Arabic."
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Cafe branch address in Arabic."
+        },
+        "announcement": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Optional slim storefront notice."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "cafeName",
+        "cafeSubtitle",
+        "whatsappNumber",
+        "currencyLabel",
+        "deliveryFee",
+        "minOrderAmount",
+        "isOpen",
+        "workingHours",
+        "address",
+        "updatedAt"
+      ]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Menu category such as Hot Coffee, Iced Coffee, Pastries, Desserts.",
+      "type": "object",
+      "properties": {
+        "nameAr": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Category name in Arabic."
+        },
+        "nameEn": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Optional English subtitle."
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Circular category icon photo URL."
+        },
+        "sortOrder": {
+          "type": "number",
+          "description": "Display sort order."
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Whether category is shown on the customer menu."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["nameAr", "sortOrder", "isActive", "createdAt", "updatedAt"]
+    },
+    "MenuItem": {
+      "title": "MenuItem",
+      "description": "Coffee or pastry item with Iraqi Dinar pricing and availability.",
+      "type": "object",
+      "properties": {
+        "categoryId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent category document ID."
+        },
+        "nameAr": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Item name in Arabic."
+        },
+        "nameEn": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Optional English name."
+        },
+        "descriptionAr": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Arabic description of ingredients and flavor notes."
+        },
+        "priceIqd": {
+          "type": "number",
+          "description": "Base price (or medium size price) in IQD."
+        },
+        "largePriceIqd": {
+          "type": "number",
+          "description": "Large size price in IQD, or 0 if single-size item."
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Asset URL or relative path for the item photo."
+        },
+        "isAvailable": {
+          "type": "boolean",
+          "description": "Whether item is currently in stock."
+        },
+        "isVisible": {
+          "type": "boolean",
+          "description": "Whether item is published to customers."
+        },
+        "isFeatured": {
+          "type": "boolean",
+          "description": "Whether item is highlighted as a signature pick."
+        },
+        "sortOrder": {
+          "type": "number",
+          "description": "Ordering weight within category."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "categoryId",
+        "nameAr",
+        "descriptionAr",
+        "priceIqd",
+        "largePriceIqd",
+        "imageUrl",
+        "isAvailable",
+        "isVisible",
+        "isFeatured",
+        "sortOrder",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer order logged before/during WhatsApp dispatch. Contains customer contact PII, readable only by admins.",
+      "type": "object",
+      "properties": {
+        "orderNumber": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Human-friendly order reference code."
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Customer name."
+        },
+        "customerPhone": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 25,
+          "description": "Customer phone number (required for delivery, optional/empty for dine-in)."
+        },
+        "orderType": {
+          "type": "string",
+          "enum": ["delivery", "pickup", "dine_in"],
+          "description": "Fulfillment method."
+        },
+        "addressOrTable": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Delivery address in Iraq or table number."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 250,
+          "description": "Customer preparation notes."
+        },
+        "itemsSummary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1500,
+          "description": "Formatted text summary of ordered items and quantities."
+        },
+        "itemsCount": {
+          "type": "number",
+          "description": "Total item count."
+        },
+        "subtotalIqd": {
+          "type": "number",
+          "description": "Subtotal in IQD."
+        },
+        "deliveryFeeIqd": {
+          "type": "number",
+          "description": "Delivery fee applied in IQD."
+        },
+        "totalIqd": {
+          "type": "number",
+          "description": "Final order total in IQD."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["new", "preparing", "completed", "cancelled"],
+          "description": "Order fulfillment status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "orderNumber",
+        "customerName",
+        "customerPhone",
+        "orderType",
+        "addressOrTable",
+        "itemsSummary",
+        "itemsCount",
+        "subtotalIqd",
+        "deliveryFeeIqd",
+        "totalIqd",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized cafe manager account.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/CafeSettings" },
+      "description": "Public cafe settings document (/settings/cafe)."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Menu categories ordered by sortOrder."
+    },
+    "/menuItems/{itemId}": {
+      "schema": { "$ref": "#/entities/MenuItem" },
+      "description": "Coffee and pastry items belonging to categories."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Customer orders containing PII; read/update/delete restricted strictly to admins."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized admin UIDs."
+    }
+  }
+}

@@ -1,0 +1,1012 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Bike,
+  Check,
+  ChevronLeft,
+  Coffee,
+  Copy,
+  Download,
+  Headphones,
+  MessageCircle,
+  Minus,
+  Plus,
+  QrCode,
+  Search,
+  Share2,
+  ShieldCheck,
+  ShoppingBag,
+  X,
+} from 'lucide-react';
+import QRCode from 'qrcode';
+import { AdminDashboard } from './components/AdminDashboard';
+import { CartDrawer } from './components/CartDrawer';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { MenuItemCard } from './components/MenuItemCard';
+import {
+  BRAND_LOGO_URL,
+  DEFAULT_CATEGORIES,
+  DEFAULT_MENU_ITEMS,
+  DEFAULT_SETTINGS,
+  formatIqd,
+  getCategoryImage,
+} from './data/defaultMenu';
+import { fetchPublicStorefront } from './services/menuService';
+import {
+  CafeSettings,
+  CartItem,
+  Category,
+  ItemSize,
+  MenuItem,
+} from './types';
+
+function StorefrontApp() {
+  const [viewMode, setViewMode] = useState<'menu' | 'admin'>('menu');
+  const [loading, setLoading] = useState(true);
+
+  const [settings, setSettings] = useState<CafeSettings>(DEFAULT_SETTINGS);
+  const [categories, setCategories] = useState<Category[]>(DEFAULT_CATEGORIES);
+  const [items, setItems] = useState<MenuItem[]>(DEFAULT_MENU_ITEMS);
+
+  const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+
+  const [cartItems, setCartItems] = useState<CartItem[]>([]);
+  const [cartOpen, setCartOpen] = useState(false);
+
+  const [scannedTable] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    const params = new URLSearchParams(window.location.search);
+    return (params.get('table') ?? '').trim().slice(0, 20);
+  });
+  const [qrModalOpen, setQrModalOpen] = useState(false);
+  const [qrDataUrl, setQrDataUrl] = useState('');
+  const [qrCopied, setQrCopied] = useState(false);
+
+  const shareMenuUrl = useMemo(() => {
+    if (typeof window === 'undefined') return '';
+    return scannedTable
+      ? `${window.location.origin}/?table=${encodeURIComponent(scannedTable)}`
+      : `${window.location.origin}/`;
+  }, [scannedTable]);
+
+  useEffect(() => {
+    if (!qrModalOpen || !shareMenuUrl) return;
+    QRCode.toDataURL(shareMenuUrl, {
+      width: 520,
+      margin: 2,
+      errorCorrectionLevel: 'H',
+      color: { dark: '#231712', light: '#FFFFFF' },
+    })
+      .then(setQrDataUrl)
+      .catch(() => setQrDataUrl(''));
+  }, [qrModalOpen, shareMenuUrl]);
+
+  async function buildBrandedQrBlob(): Promise<Blob | null> {
+    if (!qrDataUrl) return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = 680;
+    canvas.height = 860;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.strokeStyle = '#D6BE9B';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(24, 24, canvas.width - 48, canvas.height - 48);
+
+    ctx.fillStyle = '#231712';
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 32px sans-serif';
+    ctx.fillText(settings.cafeName || 'BIN SALEEM coffee corner', canvas.width / 2, 105);
+
+    ctx.fillStyle = '#9A6B3B';
+    ctx.font = 'bold 24px sans-serif';
+    ctx.fillText(
+      scannedTable ? `طاولة رقم ${scannedTable} — امسح الباركود` : 'امسح الباركود لعرض المنيو',
+      canvas.width / 2,
+      158
+    );
+
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = reject;
+      image.src = qrDataUrl;
+    });
+
+    ctx.drawImage(img, 100, 195, 480, 480);
+
+    ctx.fillStyle = '#5C493E';
+    ctx.font = '20px sans-serif';
+    ctx.fillText('صالة  ·  توصيل  ·  طلب مباشر عبر واتساب', canvas.width / 2, 740);
+
+    ctx.fillStyle = '#786557';
+    ctx.font = '15px monospace';
+    ctx.fillText(shareMenuUrl.slice(0, 56), canvas.width / 2, 795);
+
+    return new Promise((resolve) => {
+      canvas.toBlob((blob) => resolve(blob), 'image/png');
+    });
+  }
+
+  async function handleDownloadCustomerQr() {
+    const blob = await buildBrandedQrBlob();
+    if (!blob) return;
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = scannedTable
+      ? `bin-saleem-table-${scannedTable}-qr.png`
+      : 'bin-saleem-menu-qr.png';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function handleCopyCustomerLink() {
+    if (!shareMenuUrl) return;
+    try {
+      await navigator.clipboard.writeText(shareMenuUrl);
+      setQrCopied(true);
+      setTimeout(() => setQrCopied(false), 2500);
+    } catch {
+      setQrCopied(false);
+    }
+  }
+
+  async function handleShareCustomerQr() {
+    if (!shareMenuUrl) return;
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        const blob = await buildBrandedQrBlob();
+        if (blob) {
+          const file = new File([blob], 'bin-saleem-menu-qr.png', {
+            type: 'image/png',
+          });
+          if (
+            typeof navigator.canShare === 'function' &&
+            navigator.canShare({ files: [file] })
+          ) {
+            await navigator.share({
+              title: settings.cafeName,
+              text: `منيو ${settings.cafeName} الإلكتروني`,
+              url: shareMenuUrl,
+              files: [file],
+            });
+            return;
+          }
+        }
+        await navigator.share({
+          title: settings.cafeName,
+          text: `منيو ${settings.cafeName} الإلكتروني`,
+          url: shareMenuUrl,
+        });
+        return;
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') return;
+      }
+    }
+    await handleCopyCustomerLink();
+  }
+
+  const loadStorefront = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await fetchPublicStorefront();
+      setSettings(data.settings);
+      setCategories(data.categories);
+      setItems(data.items);
+    } catch (error) {
+      console.error('Failed to load storefront data:', error);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadStorefront();
+  }, [loadStorefront]);
+
+  const categoryNameMap = useMemo(
+    () => new Map(categories.map((c) => [c.id, c.nameAr])),
+    [categories]
+  );
+
+  const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return items.filter((item) => {
+      if (!item.isVisible) return false;
+      if (selectedCategory !== 'all' && item.categoryId !== selectedCategory) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        item.nameAr.toLowerCase().includes(q) ||
+        (item.nameEn ?? '').toLowerCase().includes(q) ||
+        item.descriptionAr.toLowerCase().includes(q)
+      );
+    });
+  }, [items, selectedCategory, searchQuery]);
+
+  const groupedByCategory = useMemo(() => {
+    const groups: { category: Category; items: MenuItem[] }[] = [];
+    for (const cat of categories) {
+      if (!cat.isActive) continue;
+      const catItems = filteredItems.filter((i) => i.categoryId === cat.id);
+      if (catItems.length > 0) {
+        groups.push({ category: cat, items: catItems });
+      }
+    }
+    return groups;
+  }, [categories, filteredItems]);
+
+  const totalCartCount = useMemo(
+    () => cartItems.reduce((sum, entry) => sum + entry.quantity, 0),
+    [cartItems]
+  );
+
+  const topSellingItems = useMemo(() => {
+    const visibleAvailable = items.filter((i) => i.isVisible && i.isAvailable);
+    const featured = visibleAvailable.filter((i) => i.isFeatured);
+    if (featured.length >= 3) return featured.slice(0, 3);
+    const seen = new Set(featured.map((i) => i.id));
+    const rest = visibleAvailable.filter((i) => !seen.has(i.id));
+    return [...featured, ...rest].slice(0, 3);
+  }, [items]);
+
+  function handleAddToCart(item: MenuItem, size: ItemSize) {
+    const unitPriceIqd =
+      size === 'large' && item.largePriceIqd > 0
+        ? item.largePriceIqd
+        : item.priceIqd;
+    const cartKey = `${item.id}__${size}`;
+
+    setCartItems((prev) => {
+      const existing = prev.find((c) => c.cartKey === cartKey);
+      if (existing) {
+        return prev.map((c) =>
+          c.cartKey === cartKey ? { ...c, quantity: c.quantity + 1 } : c
+        );
+      }
+      return [...prev, { cartKey, item, size, unitPriceIqd, quantity: 1 }];
+    });
+  }
+
+  function handleUpdateQuantity(cartKey: string, delta: number) {
+    setCartItems((prev) =>
+      prev
+        .map((c) =>
+          c.cartKey === cartKey ? { ...c, quantity: c.quantity + delta } : c
+        )
+        .filter((c) => c.quantity > 0)
+    );
+  }
+
+  function handleRemoveItem(cartKey: string) {
+    setCartItems((prev) => prev.filter((c) => c.cartKey !== cartKey));
+  }
+
+  if (viewMode === 'admin') {
+    return (
+      <AdminDashboard
+        onBackToMenu={() => setViewMode('menu')}
+        onDataChanged={loadStorefront}
+      />
+    );
+  }
+
+  const activeCategories = categories.filter((c) => c.isActive);
+
+  return (
+    <div className="min-h-screen bg-[#F6F1EA] text-[#231712] flex flex-col">
+      {/* Top Bar Contract: 3 Clean Zones */}
+      <header className="sticky top-0 z-30 bg-[#F6F1EA]/95 backdrop-blur-md border-b border-[#EAE1D6]">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
+          {/* Zone 1: Brand Wordmark */}
+          <a
+            href="#top"
+            className="font-display text-lg sm:text-xl font-bold tracking-tight text-[#231712] whitespace-nowrap shrink-0"
+          >
+            BIN SALEEM
+          </a>
+
+          {/* Zone 2: Clean Single-Line Links */}
+          <nav
+            aria-label="التنقل الرئيسي"
+            className="hidden md:flex items-center gap-6 text-sm font-medium text-[#5C493E]"
+          >
+            <a
+              href="#menu"
+              className="hover:text-[#231712] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+            >
+              منيو المقهى
+            </a>
+            <a
+              href="#categories"
+              className="hover:text-[#231712] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+            >
+              الأقسام
+            </a>
+            <button
+              type="button"
+              onClick={() => setQrModalOpen(true)}
+              className="hover:text-[#231712] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              باركود المنيو
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('admin')}
+              className="hover:text-[#231712] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              إدارة المنيو
+            </button>
+          </nav>
+
+          {/* Zone 3: Primary Cart Action */}
+          <div className="flex items-center shrink-0">
+            <button
+              type="button"
+              onClick={() => setCartOpen(true)}
+              className="relative min-h-[42px] px-4 py-2 bg-[#231712] hover:bg-[#9A6B3B] text-white text-xs sm:text-sm font-semibold rounded-full transition-colors whitespace-nowrap shrink-0 flex items-center gap-2 cursor-pointer"
+            >
+              <ShoppingBag className="w-4 h-4" aria-hidden="true" />
+              <span>السلة</span>
+              {totalCartCount > 0 && (
+                <span className="font-mono-num text-xs bg-[#D6BE9B] text-[#231712] font-bold px-1.5 py-0.5 rounded-full">
+                  {totalCartCount}
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Brand Crest + Curved Dark Espresso Hero Banner */}
+      <section id="top" className="relative pt-4 pb-8">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6">
+          {/* Centered Luxury Circular Crest Overlapping Hero Top Edge */}
+          <div className="relative z-20 flex justify-center -mb-11 sm:-mb-12">
+            <div className="w-22 h-22 sm:w-26 sm:h-26 rounded-full bg-white p-1 border-2 border-[#D6BE9B] shadow-lg overflow-hidden">
+              <div className="w-full h-full rounded-full overflow-hidden bg-white">
+                <img
+                  src={BRAND_LOGO_URL}
+                  alt="BIN SALEEM coffee corner"
+                  className="w-full h-full object-cover scale-[1.16] select-none"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Rich Curved Dark Espresso Hero Card */}
+          <div className="relative rounded-[28px] overflow-hidden bg-gradient-to-l from-[#2A1911] via-[#1E120C] to-[#130B07] text-white shadow-xl">
+            <div className="grid md:grid-cols-12 items-center">
+              {/* Right Editorial Copy (RTL) */}
+              <div className="md:col-span-7 px-7 pt-14 pb-8 sm:px-10 sm:pt-16 sm:pb-10 lg:p-12 space-y-5 relative z-10">
+                <div className="space-y-1.5">
+                  <h1
+                    className="font-display font-bold text-white leading-[1.2] text-balance"
+                    style={{ fontSize: 'clamp(1.85rem, 3.6vw, 3rem)' }}
+                  >
+                    قهوة استثنائية
+                  </h1>
+                  <div className="text-xl sm:text-2xl lg:text-3xl font-bold text-[#D6BE9B]">
+                    في كل لحظة
+                  </div>
+                  <svg
+                    viewBox="0 0 180 12"
+                    className="w-36 h-3 text-[#C7A67B]"
+                    fill="none"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M4 9C55 2 125 2 176 9"
+                      stroke="currentColor"
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                </div>
+
+                <div className="pt-1 flex flex-wrap items-center gap-3">
+                  <a
+                    href="#menu"
+                    className="min-h-[44px] px-6 py-2.5 bg-[#D6BE9B] hover:bg-[#E3CEAE] text-[#1D130E] text-sm font-bold rounded-full transition-colors inline-flex items-center gap-2 whitespace-nowrap"
+                  >
+                    <span>اطلب الآن</span>
+                    <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                  </a>
+                  {scannedTable && (
+                    <span className="text-xs text-[#D6BE9B] font-medium">
+                      طاولة رقم {scannedTable}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Left Iced Coffee Showcase Photo */}
+              <div className="md:col-span-5 relative h-56 sm:h-72 md:h-80">
+                <img
+                  src="/src/assets/images/cat_iced_coffee_1796652402992.jpg"
+                  alt="ايس لاتيه بن سليم"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover object-center"
+                />
+                <div
+                  className="absolute inset-0 bg-gradient-to-t md:bg-gradient-to-l from-[#1E120C] via-[#1E120C]/25 to-transparent pointer-events-none"
+                  aria-hidden="true"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* 4-Feature Trust Strip Overlapping Elegantly Below Hero (Matching Reference) */}
+          <div className="relative z-20 -mt-5 mx-2 sm:mx-6 bg-[#FAF6F0] border border-[#EAE1D6] rounded-2xl shadow-sm px-3 py-3.5 sm:py-4">
+            <div className="grid grid-cols-4 divide-x divide-x-reverse divide-[#E2D6C8] text-center">
+              <div className="flex flex-col items-center gap-1.5 px-1">
+                <Coffee className="w-5 h-5 text-[#231712] stroke-[1.75]" aria-hidden="true" />
+                <span className="text-[11px] sm:text-xs font-bold text-[#231712] whitespace-nowrap">
+                  جودة مضمونة
+                </span>
+              </div>
+              <div className="flex flex-col items-center gap-1.5 px-1">
+                <ShieldCheck className="w-5 h-5 text-[#231712] stroke-[1.75]" aria-hidden="true" />
+                <span className="text-[11px] sm:text-xs font-bold text-[#231712] whitespace-nowrap">
+                  دفع آمن
+                </span>
+              </div>
+              <div className="flex flex-col items-center gap-1.5 px-1">
+                <Bike className="w-5 h-5 text-[#231712] stroke-[1.75]" aria-hidden="true" />
+                <span className="text-[11px] sm:text-xs font-bold text-[#231712] whitespace-nowrap">
+                  صالة وتوصيل
+                </span>
+              </div>
+              <div className="flex flex-col items-center gap-1.5 px-1">
+                <Headphones className="w-5 h-5 text-[#231712] stroke-[1.75]" aria-hidden="true" />
+                <span className="text-[11px] sm:text-xs font-bold text-[#231712] whitespace-nowrap">
+                  طلب واتساب
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Main Content */}
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pb-12 space-y-10">
+        {/* Optional Expandable Mobile/Desktop Search Bar */}
+        {(searchOpen || searchQuery.trim().length > 0) && (
+          <div className="relative max-w-md mx-auto">
+            <Search className="w-4 h-4 text-[#786557] absolute right-4 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="ابحث عن مشروب أو معجنات..."
+              className="w-full pr-10 pl-10 py-2.5 text-sm bg-white border border-[#EAE1D6] rounded-full focus:outline-none focus:border-[#9A6B3B]"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#786557] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Luxury Circular Photo Categories Strip */}
+        <section id="categories" aria-label="أقسام المنيو" className="space-y-4">
+          <div
+            className="flex items-start gap-4 sm:gap-6 overflow-x-auto py-2 px-1"
+            role="tablist"
+            aria-label="تصفية حسب القسم"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={selectedCategory === 'all'}
+              onClick={() => setSelectedCategory('all')}
+              className="group flex flex-col items-center gap-2 shrink-0 cursor-pointer focus-visible:outline-none"
+            >
+              <div
+                className={`w-[68px] h-[68px] sm:w-[78px] sm:h-[78px] rounded-full p-[3px] transition-all duration-200 ${
+                  selectedCategory === 'all'
+                    ? 'ring-2 ring-[#9A6B3B] ring-offset-2 ring-offset-[#F6F1EA] bg-white shadow-md scale-[1.03]'
+                    : 'border border-[#E2D6C8] bg-white group-hover:border-[#9A6B3B]/60'
+                }`}
+              >
+                <div className="w-full h-full rounded-full overflow-hidden bg-white">
+                  <img
+                    src={BRAND_LOGO_URL}
+                    alt="الكل"
+                    className="w-full h-full object-cover scale-[1.15]"
+                  />
+                </div>
+              </div>
+              <span
+                className={`text-xs sm:text-sm whitespace-nowrap ${
+                  selectedCategory === 'all'
+                    ? 'font-bold text-[#231712]'
+                    : 'font-medium text-[#6B5A4E]'
+                }`}
+              >
+                الكل
+              </span>
+            </button>
+
+            {activeCategories.map((cat) => {
+              const isSelected = selectedCategory === cat.id;
+              const imgSrc = getCategoryImage(cat.id, cat.imageUrl);
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  onClick={() => setSelectedCategory(cat.id)}
+                  className="group flex flex-col items-center gap-2 shrink-0 cursor-pointer focus-visible:outline-none"
+                >
+                  <div
+                    className={`w-[68px] h-[68px] sm:w-[78px] sm:h-[78px] rounded-full p-[3px] transition-all duration-200 ${
+                      isSelected
+                        ? 'ring-2 ring-[#9A6B3B] ring-offset-2 ring-offset-[#F6F1EA] bg-white shadow-md scale-[1.03]'
+                        : 'border border-[#E2D6C8] bg-white group-hover:border-[#9A6B3B]/60'
+                    }`}
+                  >
+                    <div className="w-full h-full rounded-full overflow-hidden bg-[#EDE5DA]">
+                      <img
+                        src={imgSrc}
+                        alt={cat.nameAr}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      />
+                    </div>
+                  </div>
+                  <span
+                    className={`text-xs sm:text-sm whitespace-nowrap ${
+                      isSelected
+                        ? 'font-bold text-[#231712]'
+                        : 'font-medium text-[#6B5A4E]'
+                    }`}
+                  >
+                    {cat.nameAr}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Top 3 Best Sellers Ranked Section (الأكثر شراءً: 1 · 2 · 3) */}
+        {!loading &&
+          selectedCategory === 'all' &&
+          !searchQuery.trim() &&
+          topSellingItems.length > 0 && (
+            <section aria-label="الأكثر شراءً" className="space-y-4">
+              <div className="flex items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <h2 className="text-xl sm:text-2xl font-bold text-[#231712] whitespace-nowrap">
+                    الأكثر شراءً
+                  </h2>
+                  <div className="hidden sm:block h-px w-16 bg-[#D6BE9B]" />
+                </div>
+                <span className="font-mono-num text-xs font-semibold text-[#786557]">
+                  1 · 2 · 3
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                {topSellingItems.map((item, index) => {
+                  const rank = index + 1;
+                  const cartKey = `${item.id}__medium`;
+                  const inCart = cartItems.find((c) => c.cartKey === cartKey);
+                  const canOrder = item.isAvailable && settings.isOpen;
+
+                  return (
+                    <article
+                      key={item.id}
+                      className="bg-[#FAF6F0] border border-[#EAE1D6] rounded-2xl overflow-hidden flex flex-row sm:flex-col transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
+                    >
+                      <div className="relative w-28 sm:w-full aspect-square sm:aspect-[4/3] bg-[#EDE5DA] shrink-0 overflow-hidden">
+                        <img
+                          src={item.imageUrl}
+                          alt={item.nameAr}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                        <div
+                          className={`absolute top-2.5 right-2.5 w-7 h-7 rounded-lg font-mono-num text-xs font-bold flex items-center justify-center shadow-sm ${
+                            rank === 1
+                              ? 'bg-[#D6BE9B] text-[#1D130E]'
+                              : 'bg-[#231712] text-[#FAF6F0]'
+                          }`}
+                        >
+                          {rank}
+                        </div>
+                      </div>
+
+                      <div className="flex-1 p-3.5 sm:p-4 flex items-center justify-between gap-3 min-w-0">
+                        <div className="min-w-0 space-y-1">
+                          <div className="text-[11px] text-[#786557] truncate">
+                            {categoryNameMap.get(item.categoryId) ?? 'بن سليم'}
+                          </div>
+                          <h3 className="text-sm sm:text-base font-bold text-[#231712] truncate">
+                            {item.nameAr}
+                          </h3>
+                          <div className="font-mono-num text-xs sm:text-sm font-bold text-[#9A6B3B]">
+                            {formatIqd(item.priceIqd, settings.currencyLabel)}
+                          </div>
+                        </div>
+
+                        <div className="shrink-0">
+                          {!canOrder ? (
+                            <span className="text-[11px] text-[#8C7A6B]">
+                              غير متوفر
+                            </span>
+                          ) : inCart ? (
+                            <div className="flex items-center gap-1 bg-[#231712] text-white rounded-full p-0.5">
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateQuantity(cartKey, 1)}
+                                aria-label="زيادة الكمية"
+                                className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-white/15 cursor-pointer"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                              </button>
+                              <span className="font-mono-num text-xs font-bold min-w-[1.1rem] text-center">
+                                {inCart.quantity}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateQuantity(cartKey, -1)}
+                                aria-label="إنقاص الكمية"
+                                className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-white/15 cursor-pointer"
+                              >
+                                <Minus className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleAddToCart(item, 'medium')}
+                              aria-label={`إضافة ${item.nameAr} إلى السلة`}
+                              className="w-9 h-9 rounded-full bg-[#231712] hover:bg-[#9A6B3B] text-white flex items-center justify-center transition-colors cursor-pointer"
+                            >
+                              <Plus className="w-4 h-4" aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+        {/* Menu Header Bar: منيو المقهى + عرض الكل / بحث */}
+        <section id="menu" className="space-y-6">
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <h2 className="text-xl sm:text-2xl font-bold text-[#231712] whitespace-nowrap">
+                {selectedCategory === 'all'
+                  ? 'منيو المقهى'
+                  : categoryNameMap.get(selectedCategory) ?? 'منيو المقهى'}
+              </h2>
+              <div className="hidden sm:block h-px w-20 bg-[#D6BE9B]" />
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setQrModalOpen(true)}
+                aria-label="مشاركة أو تحميل باركود المنيو"
+                className="flex w-9 h-9 rounded-full bg-[#FAF6F0] border border-[#EAE1D6] hover:border-[#9A6B3B] items-center justify-center text-[#231712] cursor-pointer"
+              >
+                <QrCode className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSearchOpen((v) => !v)}
+                aria-label="بحث في القائمة"
+                className="flex w-9 h-9 rounded-full bg-[#FAF6F0] border border-[#EAE1D6] hover:border-[#9A6B3B] items-center justify-center text-[#231712] cursor-pointer"
+              >
+                <Search className="w-4 h-4" />
+              </button>
+
+              {selectedCategory !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedCategory('all')}
+                  className="px-4 py-2 bg-[#231712] hover:bg-[#9A6B3B] text-white text-xs font-bold rounded-full transition-colors flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                >
+                  <span>عرض الكل</span>
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Menu Grid: 2 Products per Row */}
+          {loading ? (
+            <div className="grid grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-6">
+              {Array.from({ length: 6 }).map((_, idx) => (
+                <div
+                  key={idx}
+                  className="bg-[#FAF6F0] border border-[#EAE1D6] rounded-2xl h-64 animate-pulse"
+                />
+              ))}
+            </div>
+          ) : filteredItems.length === 0 ? (
+            <div className="bg-[#FAF6F0] border border-[#EAE1D6] rounded-2xl p-10 text-center space-y-3">
+              <h3 className="text-base font-bold text-[#231712]">
+                لا توجد أصناف مطابقة
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setSelectedCategory('all');
+                }}
+                className="px-5 py-2 bg-[#231712] text-white text-xs font-bold rounded-full cursor-pointer"
+              >
+                عرض الكل
+              </button>
+            </div>
+          ) : selectedCategory === 'all' && !searchQuery.trim() ? (
+            <div className="space-y-10">
+              {groupedByCategory.map(({ category, items: catItems }) => (
+                <div key={category.id} className="space-y-4">
+                  <div className="flex items-center justify-between border-b border-[#E2D6C8] pb-2.5">
+                    <div className="flex items-center gap-2.5">
+                      <img
+                        src={getCategoryImage(category.id, category.imageUrl)}
+                        alt={category.nameAr}
+                        referrerPolicy="no-referrer"
+                        className="w-7 h-7 rounded-full object-cover border border-[#E2D6C8]"
+                      />
+                      <h3 className="text-base sm:text-lg font-bold text-[#231712]">
+                        {category.nameAr}
+                      </h3>
+                    </div>
+                    <span className="font-mono-num text-xs text-[#786557]">
+                      {catItems.length}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-6">
+                    {catItems.map((item) => (
+                      <MenuItemCard
+                        key={item.id}
+                        item={item}
+                        categoryName={category.nameAr}
+                        currencyLabel={settings.currencyLabel}
+                        cartItems={cartItems}
+                        onAddToCart={handleAddToCart}
+                        onUpdateQuantity={handleUpdateQuantity}
+                        cafeIsOpen={settings.isOpen}
+                      />
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-6">
+              {filteredItems.map((item) => (
+                <MenuItemCard
+                  key={item.id}
+                  item={item}
+                  categoryName={
+                    categoryNameMap.get(item.categoryId) ?? 'بن سليم'
+                  }
+                  currencyLabel={settings.currencyLabel}
+                  cartItems={cartItems}
+                  onAddToCart={handleAddToCart}
+                  onUpdateQuantity={handleUpdateQuantity}
+                  cafeIsOpen={settings.isOpen}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Secondary Luxury Espresso Banner (Matching Bottom Promo Banner in Reference) */}
+        <section
+          aria-label="قهوة بن سليم المميزة"
+          className="rounded-[24px] overflow-hidden bg-gradient-to-l from-[#2A1911] via-[#1E120C] to-[#130B07] text-white shadow-md"
+        >
+          <div className="grid sm:grid-cols-12 items-center">
+            <div className="sm:col-span-7 p-6 sm:p-8 space-y-3">
+              <div className="text-xl sm:text-2xl font-bold text-white">
+                لحظات أجمل
+              </div>
+              <div className="text-base sm:text-lg font-semibold text-[#D6BE9B]">
+                مع قهوتنا المميزة
+              </div>
+              <svg
+                viewBox="0 0 180 12"
+                className="w-32 h-2.5 text-[#C7A67B]"
+                fill="none"
+                aria-hidden="true"
+              >
+                <path
+                  d="M4 9C55 2 125 2 176 9"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                />
+              </svg>
+              <div className="pt-2 flex flex-wrap items-center gap-3">
+                <a
+                  href={`https://wa.me/${settings.whatsappNumber.replace(/\D/g, '')}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 px-5 py-2 bg-[#D6BE9B] hover:bg-[#E3CEAE] text-[#1D130E] text-xs font-bold rounded-full transition-colors"
+                >
+                  <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                  <span>تواصل عبر واتساب</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setQrModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-white/10 hover:bg-white/15 text-white text-xs font-medium rounded-full transition-colors cursor-pointer"
+                >
+                  <QrCode className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>باركود المنيو</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="sm:col-span-5 h-44 sm:h-52 relative">
+              <img
+                src="/src/assets/images/cat_hot_coffee_1796652404384.jpg"
+                alt="قهوة بن سليم المختصة"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+              <div
+                className="absolute inset-0 bg-gradient-to-t sm:bg-gradient-to-l from-[#1E120C] via-[#1E120C]/20 to-transparent pointer-events-none"
+                aria-hidden="true"
+              />
+            </div>
+          </div>
+        </section>
+      </main>
+
+      {/* Clean Quiet Footer (NO Bottom Navigation Bar) */}
+      <footer className="border-t border-[#E2D6C8] bg-[#FAF6F0]">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#6B5A4E]">
+          <div>
+            © {new Date().getFullYear()} {settings.cafeName} · {settings.address}
+          </div>
+          <div className="flex items-center gap-5">
+            <a href="#menu" className="hover:text-[#231712]">
+              القائمة
+            </a>
+            <button
+              type="button"
+              onClick={() => setQrModalOpen(true)}
+              className="hover:text-[#231712] cursor-pointer"
+            >
+              باركود المنيو
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('admin')}
+              className="hover:text-[#231712] cursor-pointer"
+            >
+              لوحة تحكم المدير
+            </button>
+          </div>
+        </div>
+      </footer>
+
+      {/* Cart & WhatsApp Order Drawer */}
+      <CartDrawer
+        isOpen={cartOpen}
+        onClose={() => setCartOpen(false)}
+        cartItems={cartItems}
+        settings={settings}
+        initialTable={scannedTable}
+        onUpdateQuantity={handleUpdateQuantity}
+        onRemoveItem={handleRemoveItem}
+        onClearCart={() => setCartItems([])}
+      />
+
+      {/* Quick Storefront QR Code Modal (Share & Download for Customers) */}
+      {qrModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="باركود المنيو الإلكتروني"
+        >
+          <div className="bg-[#FAF6F0] border border-[#EAE1D6] rounded-2xl max-w-sm w-full p-6 text-center space-y-4 shadow-xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-[#231712]">
+                مشاركة وتحميل الباركود
+              </h3>
+              <button
+                type="button"
+                onClick={() => setQrModalOpen(false)}
+                aria-label="إغلاق"
+                className="p-1.5 rounded-lg text-[#6B5A4E] hover:bg-[#EAE1D6] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {qrDataUrl && (
+              <div className="p-3 bg-white border border-[#EAE1D6] rounded-xl inline-block">
+                <img src={qrDataUrl} alt="باركود المنيو" className="w-48 h-48" />
+              </div>
+            )}
+
+            <p className="text-xs text-[#5C493E]">
+              {scannedTable
+                ? `باركود طاولة رقم ${scannedTable} — امسحه أو شاركه مع أصدقائك على الطاولة.`
+                : `امسح الباركود أو نزّله وشاركه لفتح منيو ${settings.cafeName}.`}
+            </p>
+
+            <div className="space-y-2.5 pt-1">
+              <button
+                type="button"
+                onClick={handleShareCustomerQr}
+                disabled={!qrDataUrl}
+                className="w-full min-h-[44px] px-4 py-2.5 bg-[#231712] hover:bg-[#9A6B3B] text-white text-xs sm:text-sm font-bold rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Share2 className="w-4 h-4" aria-hidden="true" />
+                <span>مشاركة الباركود والرابط</span>
+              </button>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={handleDownloadCustomerQr}
+                  disabled={!qrDataUrl}
+                  className="min-h-[42px] px-3 py-2 bg-white border border-[#EAE1D6] hover:border-[#9A6B3B] text-[#231712] text-xs font-semibold rounded-xl transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>تنزيل PNG</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleCopyCustomerLink}
+                  className="min-h-[42px] px-3 py-2 bg-white border border-[#EAE1D6] hover:border-[#9A6B3B] text-[#231712] text-xs font-semibold rounded-xl transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  {qrCopied ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-[#15803D]" aria-hidden="true" />
+                      <span>تم النسخ</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>نسخ الرابط</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <StorefrontApp />
+    </ErrorBoundary>
+  );
+}

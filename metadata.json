@@ -1,0 +1,6 @@
+{
+  "name": "BIN SALEEM coffee corner — منيو بن سليم",
+  "description": "المنيو الإلكتروني لمقهى بن سليم — قهوة مختصة ومعجنات طازجة مع الطلب المباشر عبر واتساب والأسعار بالدينار العراقي.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
