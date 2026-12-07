@@ -9,6 +9,9 @@ export interface CafeSettings {
   workingHours: string;
   address: string;
   announcement?: string;
+  loyaltyEnabled?: boolean;
+  loyaltyOrdersRequired?: number;
+  loyaltyDiscountIqd?: number;
   updatedAt?: unknown;
 }
 
@@ -57,6 +60,7 @@ export type OrderStatus = 'new' | 'preparing' | 'completed' | 'cancelled';
 export interface OrderRecord {
   id: string;
   orderNumber: string;
+  customerUid?: string;
   customerName: string;
   customerPhone: string;
   orderType: OrderType;
@@ -66,6 +70,7 @@ export interface OrderRecord {
   itemsCount: number;
   subtotalIqd: number;
   deliveryFeeIqd: number;
+  discountIqd?: number;
   totalIqd: number;
   status: OrderStatus;
   createdAt?: unknown;
@@ -77,6 +82,19 @@ export interface AdminUserRecord {
   email: string;
   displayName?: string;
   createdAt?: unknown;
+}
+
+export interface CustomerSavedOrder {
+  orderNumber: string;
+  totalIqd: number;
+  discountIqd?: number;
+  orderType: OrderType;
+  addressOrTable: string;
+  itemsSummary?: string;
+  itemsCount: number;
+  status?: OrderStatus;
+  createdAtIso: string;
+  whatsappUrl: string;
 }
 
 export const FIELD_LIMITS = {
@@ -92,7 +110,7 @@ export const FIELD_LIMITS = {
   itemNameArMax: 100,
   itemNameEnMax: 100,
   itemDescArMax: 300,
-  imageUrlMax: 500,
+  imageUrlMax: 80000,
   customerNameMax: 80,
   customerPhoneMax: 25,
   addressOrTableMax: 200,

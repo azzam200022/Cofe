@@ -42,7 +42,8 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'cafeName', 'cafeSubtitle', 'whatsappNumber', 'currencyLabel',
-          'deliveryFee', 'minOrderAmount', 'isOpen', 'workingHours', 'address', 'announcement', 'updatedAt'
+          'deliveryFee', 'minOrderAmount', 'isOpen', 'workingHours', 'address', 'announcement',
+          'loyaltyEnabled', 'loyaltyOrdersRequired', 'loyaltyDiscountIqd', 'updatedAt'
         ]) &&
         data.cafeName is string && data.cafeName.size() >= 1 && data.cafeName.size() <= 100 &&
         data.cafeSubtitle is string && data.cafeSubtitle.size() >= 1 && data.cafeSubtitle.size() <= 120 &&
@@ -54,6 +55,9 @@ service cloud.firestore {
         data.workingHours is string && data.workingHours.size() <= 100 &&
         data.address is string && data.address.size() <= 160 &&
         (!('announcement' in data) || (data.announcement is string && data.announcement.size() <= 160)) &&
+        (!('loyaltyEnabled' in data) || data.loyaltyEnabled is bool) &&
+        (!('loyaltyOrdersRequired' in data) || ((data.loyaltyOrdersRequired is int || data.loyaltyOrdersRequired is float) && data.loyaltyOrdersRequired >= 1 && data.loyaltyOrdersRequired <= 50)) &&
+        (!('loyaltyDiscountIqd' in data) || ((data.loyaltyDiscountIqd is int || data.loyaltyDiscountIqd is float) && data.loyaltyDiscountIqd >= 0 && data.loyaltyDiscountIqd <= 1000000)) &&
         data.updatedAt == request.time;
     }
 
@@ -62,7 +66,7 @@ service cloud.firestore {
         data.keys().hasOnly(['nameAr', 'nameEn', 'imageUrl', 'sortOrder', 'isActive', 'createdAt', 'updatedAt']) &&
         data.nameAr is string && data.nameAr.size() >= 1 && data.nameAr.size() <= 60 &&
         (!('nameEn' in data) || (data.nameEn is string && data.nameEn.size() <= 60)) &&
-        (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 500)) &&
+        (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 80000)) &&
         (data.sortOrder is int || data.sortOrder is float) && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
         data.isActive is bool &&
         data.createdAt is timestamp &&
@@ -84,7 +88,7 @@ service cloud.firestore {
         data.descriptionAr is string && data.descriptionAr.size() <= 300 &&
         (data.priceIqd is int || data.priceIqd is float) && data.priceIqd >= 0 && data.priceIqd <= 10000000 &&
         (data.largePriceIqd is int || data.largePriceIqd is float) && data.largePriceIqd >= 0 && data.largePriceIqd <= 10000000 &&
-        data.imageUrl is string && data.imageUrl.size() <= 500 &&
+        data.imageUrl is string && data.imageUrl.size() <= 80000 &&
         data.isAvailable is bool &&
         data.isVisible is bool &&
         data.isFeatured is bool &&
@@ -100,11 +104,12 @@ service cloud.firestore {
           'status', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'orderNumber', 'customerName', 'customerPhone', 'orderType', 'addressOrTable',
-          'notes', 'itemsSummary', 'itemsCount', 'subtotalIqd', 'deliveryFeeIqd', 'totalIqd',
+          'orderNumber', 'customerUid', 'customerName', 'customerPhone', 'orderType', 'addressOrTable',
+          'notes', 'itemsSummary', 'itemsCount', 'subtotalIqd', 'deliveryFeeIqd', 'discountIqd', 'totalIqd',
           'status', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.orderNumber) && data.orderNumber.size() >= 3 && data.orderNumber.size() <= 24 &&
+        (!('customerUid' in data) || (data.customerUid is string && data.customerUid.size() <= 128 && (data.customerUid == '' || (isSignedIn() && data.customerUid == request.auth.uid)))) &&
         data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
         data.orderType in ['delivery', 'pickup', 'dine_in'] &&
         (
@@ -117,6 +122,7 @@ service cloud.firestore {
         (data.itemsCount is int || data.itemsCount is float) && data.itemsCount >= 1 && data.itemsCount <= 200 &&
         (data.subtotalIqd is int || data.subtotalIqd is float) && data.subtotalIqd >= 0 && data.subtotalIqd <= 50000000 &&
         (data.deliveryFeeIqd is int || data.deliveryFeeIqd is float) && data.deliveryFeeIqd >= 0 && data.deliveryFeeIqd <= 1000000 &&
+        (!('discountIqd' in data) || ((data.discountIqd is int || data.discountIqd is float) && data.discountIqd >= 0 && data.discountIqd <= 1000000)) &&
         (data.totalIqd is int || data.totalIqd is float) && data.totalIqd >= 0 && data.totalIqd <= 51000000 &&
         data.status in ['new', 'preparing', 'completed', 'cancelled'] &&
         data.createdAt is timestamp &&
@@ -141,7 +147,8 @@ service cloud.firestore {
       allow update: if isAdmin() && isValidId(settingId) && settingId == 'cafe' && isValidCafeSettings(incoming()) &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'cafeName', 'cafeSubtitle', 'whatsappNumber', 'currencyLabel',
-          'deliveryFee', 'minOrderAmount', 'isOpen', 'workingHours', 'address', 'announcement', 'updatedAt'
+          'deliveryFee', 'minOrderAmount', 'isOpen', 'workingHours', 'address', 'announcement',
+          'loyaltyEnabled', 'loyaltyOrdersRequired', 'loyaltyDiscountIqd', 'updatedAt'
         ]);
       allow delete: if false;
     }
@@ -175,16 +182,17 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(itemId);
     }
 
-    // Customer Orders (PII protected: read/update/delete strictly admin-only)
+    // Customer Orders (PII protected: admins or owning signed-in customer only)
     match /orders/{orderId} {
-      allow get: if isAdmin() && isValidId(orderId);
-      allow list: if isAdmin();
+      allow get: if isValidId(orderId) && (isAdmin() || (isSignedIn() && existing().customerUid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && existing().customerUid == request.auth.uid);
       allow create: if isValidId(orderId) && isValidOrder(incoming()) &&
         incoming().status == 'new' &&
         incoming().createdAt == request.time;
       allow update: if isAdmin() && isValidId(orderId) && isValidOrder(incoming()) &&
         incoming().createdAt == existing().createdAt &&
         incoming().orderNumber == existing().orderNumber &&
+        (!('customerUid' in existing()) || incoming().customerUid == existing().customerUid) &&
         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(orderId);
     }

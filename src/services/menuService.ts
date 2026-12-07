@@ -13,12 +13,13 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
+import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import {
   DEFAULT_CATEGORIES,
   DEFAULT_MENU_ITEMS,
   DEFAULT_SETTINGS,
 } from '../data/defaultMenu';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { db, handleFirestoreError, OperationType, storage } from '../firebase';
 import {
   AdminUserRecord,
   CafeSettings,
@@ -212,6 +213,9 @@ export async function saveCafeSettings(settings: CafeSettings): Promise<void> {
     workingHours: clampString(settings.workingHours, FIELD_LIMITS.workingHoursMax),
     address: clampString(settings.address, FIELD_LIMITS.addressMax),
     announcement: clampString(settings.announcement, FIELD_LIMITS.announcementMax),
+    loyaltyEnabled: Boolean(settings.loyaltyEnabled),
+    loyaltyOrdersRequired: clampNumber(settings.loyaltyOrdersRequired ?? 5, 1, 50),
+    loyaltyDiscountIqd: clampNumber(settings.loyaltyDiscountIqd ?? 0, 0, 1000000),
     updatedAt: serverTimestamp(),
   };
 
@@ -327,43 +331,61 @@ export async function deleteMenuItem(itemId: string): Promise<void> {
 
 export async function importDefaultMenuBatch(): Promise<void> {
   try {
-    const batch = writeBatch(db);
-
     const existingCats = await getDocs(query(collection(db, 'categories'), limit(100)));
+    const existingCatIds = new Set(existingCats.docs.map((d) => d.id));
     const newCatIds = new Set(DEFAULT_CATEGORIES.map((c) => c.id));
+
+    const batch1 = writeBatch(db);
+
     for (const d of existingCats.docs) {
       if (!newCatIds.has(d.id)) {
-        batch.delete(d.ref);
+        batch1.delete(d.ref);
       }
     }
 
-    const existingItems = await getDocs(query(collection(db, 'menuItems'), limit(250)));
-    const newItemIds = new Set(DEFAULT_MENU_ITEMS.map((i) => i.id));
-    for (const d of existingItems.docs) {
-      if (!newItemIds.has(d.id)) {
-        batch.delete(d.ref);
-      }
-    }
-
-    batch.set(doc(db, 'settings', 'cafe'), {
+    batch1.set(doc(db, 'settings', 'cafe'), {
       ...DEFAULT_SETTINGS,
       updatedAt: serverTimestamp(),
     });
 
     for (const cat of DEFAULT_CATEGORIES) {
-      batch.set(doc(db, 'categories', cat.id), {
+      const ref = doc(db, 'categories', cat.id);
+      const commonCat = {
         nameAr: cat.nameAr,
         nameEn: cat.nameEn ?? '',
         imageUrl: cat.imageUrl ?? '',
         sortOrder: cat.sortOrder,
         isActive: cat.isActive,
-        createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      });
+      };
+      if (existingCatIds.has(cat.id)) {
+        batch1.update(ref, commonCat);
+      } else {
+        batch1.set(ref, {
+          ...commonCat,
+          createdAt: serverTimestamp(),
+        });
+      }
+    }
+
+    // Commit categories first so Firestore rules `exists(/categories/...)` passes for menuItems
+    await batch1.commit();
+
+    const existingItems = await getDocs(query(collection(db, 'menuItems'), limit(250)));
+    const existingItemIds = new Set(existingItems.docs.map((d) => d.id));
+    const newItemIds = new Set(DEFAULT_MENU_ITEMS.map((i) => i.id));
+
+    const batch2 = writeBatch(db);
+
+    for (const d of existingItems.docs) {
+      if (!newItemIds.has(d.id)) {
+        batch2.delete(d.ref);
+      }
     }
 
     for (const item of DEFAULT_MENU_ITEMS) {
-      batch.set(doc(db, 'menuItems', item.id), {
+      const ref = doc(db, 'menuItems', item.id);
+      const commonItem = {
         categoryId: item.categoryId,
         nameAr: item.nameAr,
         nameEn: item.nameEn ?? '',
@@ -375,12 +397,19 @@ export async function importDefaultMenuBatch(): Promise<void> {
         isVisible: item.isVisible,
         isFeatured: item.isFeatured,
         sortOrder: item.sortOrder,
-        createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      });
+      };
+      if (existingItemIds.has(item.id)) {
+        batch2.update(ref, commonItem);
+      } else {
+        batch2.set(ref, {
+          ...commonItem,
+          createdAt: serverTimestamp(),
+        });
+      }
     }
 
-    await batch.commit();
+    await batch2.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'batch_seed_menu');
   }
@@ -388,6 +417,7 @@ export async function importDefaultMenuBatch(): Promise<void> {
 
 export async function submitOrderRecord(input: {
   orderNumber: string;
+  customerUid?: string;
   customerName: string;
   customerPhone: string;
   orderType: OrderType;
@@ -397,10 +427,14 @@ export async function submitOrderRecord(input: {
   itemsCount: number;
   subtotalIqd: number;
   deliveryFeeIqd: number;
+  discountIqd?: number;
   totalIqd: number;
 }): Promise<string> {
   const orderId = sanitizeId(`ord_${input.orderNumber}_${Date.now().toString(36)}`, 'ord');
-  const payload = {
+  const cleanUid = clampString(input.customerUid, 128);
+  const cleanDiscount = clampNumber(input.discountIqd ?? 0, 0, 1000000);
+
+  const basePayload = {
     orderNumber: sanitizeId(input.orderNumber, 'BS'),
     customerName: clampString(input.customerName, FIELD_LIMITS.customerNameMax),
     customerPhone: clampString(input.customerPhone, FIELD_LIMITS.customerPhoneMax),
@@ -417,11 +451,52 @@ export async function submitOrderRecord(input: {
     updatedAt: serverTimestamp(),
   };
 
+  const payload = {
+    ...basePayload,
+    ...(cleanUid ? { customerUid: cleanUid } : {}),
+    ...(cleanDiscount > 0 ? { discountIqd: cleanDiscount } : {}),
+  };
+
   try {
     await setDoc(doc(db, 'orders', orderId), payload);
     return orderId;
   } catch (error) {
+    // Fallback if live Firestore rules haven't added optional customerUid/discountIqd yet
+    if (cleanUid || cleanDiscount > 0) {
+      try {
+        await setDoc(doc(db, 'orders', orderId), basePayload);
+        return orderId;
+      } catch (fallbackErr) {
+        handleFirestoreError(fallbackErr, OperationType.CREATE, `orders/${orderId}`);
+      }
+    }
     handleFirestoreError(error, OperationType.CREATE, `orders/${orderId}`);
+  }
+}
+
+export async function fetchCustomerOrders(uid: string): Promise<OrderRecord[]> {
+  if (!uid) return [];
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'orders'), where('customerUid', '==', uid), limit(50))
+    );
+    const list = snap.docs.map((d) => ({
+      ...(d.data() as Omit<OrderRecord, 'id'>),
+      id: d.id,
+    }));
+    return list.sort((a, b) => {
+      const aSec =
+        typeof (a.createdAt as { seconds?: number } | undefined)?.seconds === 'number'
+          ? (a.createdAt as { seconds: number }).seconds
+          : 0;
+      const bSec =
+        typeof (b.createdAt as { seconds?: number } | undefined)?.seconds === 'number'
+          ? (b.createdAt as { seconds: number }).seconds
+          : 0;
+      return bSec - aSec;
+    });
+  } catch {
+    return [];
   }
 }
 
@@ -455,4 +530,84 @@ export async function removeAdminUser(uid: string): Promise<void> {
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `admins/${uid}`);
   }
+}
+
+async function loadImageElement(file: File): Promise<HTMLImageElement> {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    return await new Promise<HTMLImageElement>((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('تعذر قراءة ملف الصورة المحدد.'));
+      img.src = objectUrl;
+    });
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+function drawResizedCanvas(img: HTMLImageElement, maxSide: number): HTMLCanvasElement {
+  const scale = Math.min(1, maxSide / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+  const width = Math.max(1, Math.round((img.naturalWidth || maxSide) * scale));
+  const height = Math.max(1, Math.round((img.naturalHeight || maxSide) * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('تعذر معالجة الصورة في المتصفح.');
+  }
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, width, height);
+  ctx.drawImage(img, 0, 0, width, height);
+  return canvas;
+}
+
+export async function prepareAndUploadImage(
+  file: File,
+  folder: 'items' | 'categories'
+): Promise<{ url: string; mode: 'storage' | 'inline' }> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('يرجى اختيار ملف صورة صالح (JPG أو PNG أو WebP).');
+  }
+
+  const img = await loadImageElement(file);
+  const storageCanvas = drawResizedCanvas(img, folder === 'categories' ? 512 : 800);
+  const storageBlob = await new Promise<Blob | null>((resolve) =>
+    storageCanvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.84)
+  );
+
+  if (storageBlob) {
+    try {
+      const path = `menu/${folder}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.jpg`;
+      const storageRef = ref(storage, path);
+      const uploadTask = uploadBytes(storageRef, storageBlob, {
+        contentType: 'image/jpeg',
+      }).then(() => getDownloadURL(storageRef));
+
+      const timeoutPromise = new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('storage_timeout')), 5000)
+      );
+
+      const downloadUrl = await Promise.race([uploadTask, timeoutPromise]);
+      return { url: downloadUrl, mode: 'storage' };
+    } catch {
+      // Fallback to compact inline thumbnail when Storage is not enabled or unreachable
+    }
+  }
+
+  const maxSides = folder === 'categories' ? [260, 200] : [420, 340, 280];
+  const qualities = [0.74, 0.62, 0.5, 0.4];
+
+  for (const side of maxSides) {
+    const canvas = drawResizedCanvas(img, side);
+    for (const q of qualities) {
+      const dataUrl = canvas.toDataURL('image/jpeg', q);
+      if (dataUrl.length <= FIELD_LIMITS.imageUrlMax - 2000) {
+        return { url: dataUrl, mode: 'inline' };
+      }
+    }
+  }
+
+  throw new Error('حجم الصورة كبير جداً، يرجى اختيار صورة أصغر.');
 }

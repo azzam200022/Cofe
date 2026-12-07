@@ -57,6 +57,18 @@
           "maxLength": 160,
           "description": "Optional slim storefront notice."
         },
+        "loyaltyEnabled": {
+          "type": "boolean",
+          "description": "Whether loyalty discount after N orders is enabled."
+        },
+        "loyaltyOrdersRequired": {
+          "type": "number",
+          "description": "Orders count before earning the next-order discount (default 5)."
+        },
+        "loyaltyDiscountIqd": {
+          "type": "number",
+          "description": "Loyalty discount amount in IQD set by manager."
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time",
@@ -94,8 +106,8 @@
         },
         "imageUrl": {
           "type": "string",
-          "maxLength": 500,
-          "description": "Circular category icon photo URL."
+          "maxLength": 80000,
+          "description": "Circular category icon photo URL or compressed data URL."
         },
         "sortOrder": {
           "type": "number",
@@ -154,8 +166,8 @@
         },
         "imageUrl": {
           "type": "string",
-          "maxLength": 500,
-          "description": "Asset URL or relative path for the item photo."
+          "maxLength": 80000,
+          "description": "Asset URL, Storage URL, or compressed data URL for the item photo."
         },
         "isAvailable": {
           "type": "boolean",
@@ -209,6 +221,11 @@
           "pattern": "^[a-zA-Z0-9_\\-]+$",
           "description": "Human-friendly order reference code."
         },
+        "customerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Optional Firebase Auth UID of signed-in customer."
+        },
         "customerName": {
           "type": "string",
           "minLength": 1,
@@ -253,6 +270,10 @@
         "deliveryFeeIqd": {
           "type": "number",
           "description": "Delivery fee applied in IQD."
+        },
+        "discountIqd": {
+          "type": "number",
+          "description": "Optional loyalty discount applied in IQD."
         },
         "totalIqd": {
           "type": "number",

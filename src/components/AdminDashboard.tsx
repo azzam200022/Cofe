@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { ChangeEvent, FormEvent, useCallback, useEffect, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import {
   ArrowRight,
@@ -8,6 +8,7 @@ import {
   Eye,
   EyeOff,
   FolderKanban,
+  ImagePlus,
   LogIn,
   LogOut,
   MessageCircle,
@@ -35,6 +36,7 @@ import {
   deleteMenuItem,
   fetchAdminData,
   importDefaultMenuBatch,
+  prepareAndUploadImage,
   saveCafeSettings,
   updateOrderStatus,
   upsertCategory,
@@ -128,6 +130,8 @@ export function AdminDashboard({
   });
 
   const [savingAction, setSavingAction] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [imageUploadError, setImageUploadError] = useState<string | null>(null);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (currentUser) => {
@@ -189,6 +193,7 @@ export function AdminDashboard({
   async function handleLogout() {
     await signOut(auth);
     setIsAdmin(false);
+    onBackToMenu();
   }
 
   async function handleImportStarterMenu() {
@@ -210,6 +215,7 @@ export function AdminDashboard({
 
   function openNewItemModal() {
     setEditingItem(null);
+    setImageUploadError(null);
     setItemForm({
       id: '',
       categoryId: categories[0]?.id ?? '',
@@ -229,6 +235,7 @@ export function AdminDashboard({
 
   function openEditItemModal(item: MenuItem) {
     setEditingItem(item);
+    setImageUploadError(null);
     setItemForm({
       id: item.id,
       categoryId: item.categoryId,
@@ -244,6 +251,35 @@ export function AdminDashboard({
       sortOrder: item.sortOrder,
     });
     setItemModalOpen(true);
+  }
+
+  async function handleGalleryImageSelect(
+    e: ChangeEvent<HTMLInputElement>,
+    target: 'item' | 'category'
+  ) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setUploadingImage(true);
+    setImageUploadError(null);
+    try {
+      const result = await prepareAndUploadImage(
+        file,
+        target === 'item' ? 'items' : 'categories'
+      );
+      if (target === 'item') {
+        setItemForm((prev) => ({ ...prev, imageUrl: result.url }));
+      } else {
+        setCatForm((prev) => ({ ...prev, imageUrl: result.url }));
+      }
+    } catch (err) {
+      setImageUploadError(
+        err instanceof Error ? err.message : 'تعذر تحميل الصورة من الاستديو.'
+      );
+    } finally {
+      setUploadingImage(false);
+    }
   }
 
   async function handleSaveItem(e: FormEvent) {
@@ -317,6 +353,7 @@ export function AdminDashboard({
 
   function openNewCategoryModal() {
     setEditingCategory(null);
+    setImageUploadError(null);
     setCatForm({
       id: '',
       nameAr: '',
@@ -330,6 +367,7 @@ export function AdminDashboard({
 
   function openEditCategoryModal(cat: Category) {
     setEditingCategory(cat);
+    setImageUploadError(null);
     setCatForm({
       id: cat.id,
       nameAr: cat.nameAr,
@@ -1063,6 +1101,14 @@ export function AdminDashboard({
                             <pre className="text-xs text-[#1C1917] whitespace-pre-wrap font-sans bg-[#FAF9F7] p-3 rounded-lg border border-[#F5F5F4]">
                               {ord.itemsSummary}
                             </pre>
+                            {(ord.discountIqd ?? 0) > 0 && (
+                              <div className="flex items-center justify-between text-xs font-medium text-[#15803D]">
+                                <span>خصم فعالية الولاء:</span>
+                                <span className="font-mono-num">
+                                  -{formatIqd(ord.discountIqd ?? 0, settings.currencyLabel)}
+                                </span>
+                              </div>
+                            )}
                             <div className="flex items-center justify-between pt-1 text-xs font-bold text-[#1C1917]">
                               <span>الإجمالي النهائي:</span>
                               <span className="font-mono-num text-sm text-[#9A5B25]">
@@ -1252,6 +1298,79 @@ export function AdminDashboard({
                 />
               </div>
 
+              {/* Loyalty Discount Promotion Settings */}
+              <div className="p-4 bg-[#FAF9F7] border border-[#E7E5E4] rounded-xl space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#1C1917]">
+                      فعالية التخفيض للزبائن (مكافأة الطلبات المتكررة)
+                    </h3>
+                    <p className="text-xs text-[#78716C] mt-0.5">
+                      حدد عدد الطلبات ومبلغ الخصم الذي يحصل عليه الزبون تلقائياً في الطلب التالي.
+                    </p>
+                  </div>
+                  <label className="flex items-center gap-2 text-xs font-bold text-[#1C1917] cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(settings.loyaltyEnabled)}
+                      onChange={(e) =>
+                        setSettings({ ...settings, loyaltyEnabled: e.target.checked })
+                      }
+                      className="w-4 h-4 accent-[#9A5B25]"
+                    />
+                    <span>تفعيل</span>
+                  </label>
+                </div>
+
+                <div className="grid sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#57534E] mb-1">
+                      عدد الطلبات قبل الخصم (مثال: 5 للطلب السادس)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={50}
+                      value={settings.loyaltyOrdersRequired ?? 5}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          loyaltyOrdersRequired: Math.max(1, Math.min(50, Number(e.target.value) || 1)),
+                        })
+                      }
+                      className="w-full px-3.5 py-2.5 text-sm font-mono-num bg-white border border-[#E7E5E4] rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#57534E] mb-1">
+                      مبلغ التخفيض ({settings.currencyLabel || 'د.ع'})
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={1000000}
+                      step={250}
+                      value={settings.loyaltyDiscountIqd ?? 2000}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          loyaltyDiscountIqd: Math.max(0, Number(e.target.value) || 0),
+                        })
+                      }
+                      className="w-full px-3.5 py-2.5 text-sm font-mono-num bg-white border border-[#E7E5E4] rounded-lg"
+                    />
+                  </div>
+                </div>
+
+                {settings.loyaltyEnabled && (settings.loyaltyDiscountIqd ?? 0) > 0 && (
+                  <p className="text-xs font-medium text-[#9A5B25]">
+                    عند إتمام الزبون {settings.loyaltyOrdersRequired ?? 5} طلبات، يحصل تلقائياً على خصم{' '}
+                    {formatIqd(settings.loyaltyDiscountIqd ?? 0, settings.currencyLabel)} في الطلب رقم{' '}
+                    {(settings.loyaltyOrdersRequired ?? 5) + 1}.
+                  </p>
+                )}
+              </div>
+
               <label className="flex items-center gap-2.5 text-sm font-medium text-[#1C1917] cursor-pointer">
                 <input
                   type="checkbox"
@@ -1422,10 +1541,47 @@ export function AdminDashboard({
                 />
               </div>
 
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 <label className="block text-xs font-semibold text-[#57534E]">
-                  صورة الصنف (اختر من صور المقهى أو أدخل رابطاً)
+                  صورة الصنف (من الاستديو، صور المقهى، أو رابط)
                 </label>
+
+                <div className="flex items-center gap-3 p-2.5 bg-[#FAF9F7] border border-[#E7E5E4] rounded-xl">
+                  <div className="w-16 h-12 rounded-lg overflow-hidden bg-[#EDE5DA] border border-[#E7E5E4] shrink-0">
+                    {itemForm.imageUrl ? (
+                      <img
+                        src={itemForm.imageUrl}
+                        alt="معاينة الصنف"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : null}
+                  </div>
+                  <div className="flex-1 min-w-0 flex flex-wrap items-center gap-2">
+                    <label className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#1C1917] hover:bg-[#9A5B25] text-white text-xs font-bold rounded-lg transition-colors cursor-pointer">
+                      <ImagePlus className="w-4 h-4" aria-hidden="true" />
+                      <span>
+                        {uploadingImage ? 'جاري تجهيز الصورة...' : 'اختيار من الاستديو'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={uploadingImage}
+                        onChange={(e) => void handleGalleryImageSelect(e, 'item')}
+                        className="sr-only"
+                      />
+                    </label>
+                    {itemForm.imageUrl.startsWith('data:') && (
+                      <span className="text-[11px] font-medium text-[#15803D]">
+                        تم اختيار صورة من الجهاز
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {imageUploadError && (
+                  <p className="text-xs text-red-700">{imageUploadError}</p>
+                )}
+
                 <div className="grid grid-cols-5 gap-2">
                   {CURATED_IMAGES.map((img) => (
                     <button
@@ -1449,9 +1605,14 @@ export function AdminDashboard({
                 </div>
                 <input
                   type="text"
-                  maxLength={500}
+                  maxLength={80000}
                   dir="ltr"
-                  value={itemForm.imageUrl}
+                  value={itemForm.imageUrl.startsWith('data:') ? '' : itemForm.imageUrl}
+                  placeholder={
+                    itemForm.imageUrl.startsWith('data:')
+                      ? 'صورة مختارة من الاستديو (أو الصق رابطاً بديلاً)'
+                      : 'أو أدخل رابط الصورة هنا...'
+                  }
                   onChange={(e) =>
                     setItemForm({ ...itemForm, imageUrl: e.target.value })
                   }
@@ -1519,7 +1680,7 @@ export function AdminDashboard({
       {/* ADD / EDIT CATEGORY MODAL */}
       {categoryModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white border border-[#E7E5E4] rounded-2xl max-w-md w-full p-6 space-y-4">
+          <div className="bg-white border border-[#E7E5E4] rounded-2xl max-w-md w-full max-h-[90vh] overflow-y-auto p-6 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-[#F5F5F4]">
               <h3 className="text-base font-bold text-[#1C1917]">
                 {editingCategory ? 'تعديل القسم' : 'إضافة قسم جديد'}
@@ -1578,10 +1739,47 @@ export function AdminDashboard({
                   className="w-full px-3 py-2 text-sm font-mono-num bg-[#FAF9F7] border border-[#E7E5E4] rounded-lg"
                 />
               </div>
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 <label className="block text-xs font-semibold text-[#57534E]">
-                  أيقونة القسم الدائرية (اختر صورة أو أدخل رابطاً)
+                  أيقونة القسم الدائرية (من الاستديو أو صور المقهى)
                 </label>
+
+                <div className="flex items-center gap-3 p-2.5 bg-[#FAF9F7] border border-[#E7E5E4] rounded-xl">
+                  <div className="w-12 h-12 rounded-full overflow-hidden bg-[#EDE5DA] border border-[#E7E5E4] shrink-0">
+                    {catForm.imageUrl ? (
+                      <img
+                        src={catForm.imageUrl}
+                        alt="معاينة القسم"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : null}
+                  </div>
+                  <div className="flex-1 min-w-0 flex flex-wrap items-center gap-2">
+                    <label className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#1C1917] hover:bg-[#9A5B25] text-white text-xs font-bold rounded-lg transition-colors cursor-pointer">
+                      <ImagePlus className="w-4 h-4" aria-hidden="true" />
+                      <span>
+                        {uploadingImage ? 'جاري تجهيز الصورة...' : 'اختيار من الاستديو'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={uploadingImage}
+                        onChange={(e) => void handleGalleryImageSelect(e, 'category')}
+                        className="sr-only"
+                      />
+                    </label>
+                    {catForm.imageUrl.startsWith('data:') && (
+                      <span className="text-[11px] font-medium text-[#15803D]">
+                        تم اختيار صورة من الجهاز
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {imageUploadError && (
+                  <p className="text-xs text-red-700">{imageUploadError}</p>
+                )}
+
                 <div className="grid grid-cols-5 gap-2">
                   {CURATED_IMAGES.map((img) => (
                     <button
@@ -1605,9 +1803,14 @@ export function AdminDashboard({
                 </div>
                 <input
                   type="text"
-                  maxLength={500}
+                  maxLength={80000}
                   dir="ltr"
-                  value={catForm.imageUrl}
+                  value={catForm.imageUrl.startsWith('data:') ? '' : catForm.imageUrl}
+                  placeholder={
+                    catForm.imageUrl.startsWith('data:')
+                      ? 'صورة مختارة من الاستديو (أو الصق رابطاً بديلاً)'
+                      : 'أو أدخل رابط الصورة هنا...'
+                  }
                   onChange={(e) =>
                     setCatForm({ ...catForm, imageUrl: e.target.value })
                   }

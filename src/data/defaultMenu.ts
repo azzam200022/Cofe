@@ -45,6 +45,9 @@ export const DEFAULT_SETTINGS: CafeSettings = {
   workingHours: 'يومياً 8:00 صباحاً – 12:00 منتصف الليل',
   address: 'بغداد، العراق',
   announcement: '',
+  loyaltyEnabled: true,
+  loyaltyOrdersRequired: 5,
+  loyaltyDiscountIqd: 2000,
 };
 
 export const DEFAULT_CATEGORIES: Category[] = [

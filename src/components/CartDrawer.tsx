@@ -1,17 +1,20 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
+import { User } from 'firebase/auth';
 import {
   Check,
   Copy,
+  LogIn,
   MessageCircle,
   Minus,
   Plus,
   ShoppingBag,
   Trash2,
+  UserCheck,
   X,
 } from 'lucide-react';
 import { formatIqd } from '../data/defaultMenu';
 import { submitOrderRecord } from '../services/menuService';
-import { CafeSettings, CartItem, OrderType } from '../types';
+import { CafeSettings, CartItem, CustomerSavedOrder, OrderType } from '../types';
 
 interface CartDrawerProps {
   isOpen: boolean;
@@ -19,6 +22,11 @@ interface CartDrawerProps {
   cartItems: CartItem[];
   settings: CafeSettings;
   initialTable?: string;
+  customerUser?: User | null;
+  loyaltyProgressCount?: number;
+  onCustomerSignIn?: () => Promise<void>;
+  authLoading?: boolean;
+  onOrderRecorded?: (order: CustomerSavedOrder) => void;
   onUpdateQuantity: (cartKey: string, delta: number) => void;
   onRemoveItem: (cartKey: string) => void;
   onClearCart: () => void;
@@ -37,11 +45,18 @@ export function CartDrawer({
   cartItems,
   settings,
   initialTable,
+  customerUser,
+  loyaltyProgressCount = 0,
+  onCustomerSignIn,
+  authLoading = false,
+  onOrderRecorded,
   onUpdateQuantity,
   onRemoveItem,
   onClearCart,
 }: CartDrawerProps) {
-  const [customerName, setCustomerName] = useState('');
+  const [customerName, setCustomerName] = useState(
+    () => customerUser?.displayName?.trim() ?? ''
+  );
   const [customerPhone, setCustomerPhone] = useState('');
   const [orderType, setOrderType] = useState<OrderType>(
     initialTable ? 'dine_in' : 'dine_in'
@@ -53,6 +68,12 @@ export function CartDrawer({
   const [receipt, setReceipt] = useState<ConfirmedReceipt | null>(null);
   const [copied, setCopied] = useState(false);
 
+  useEffect(() => {
+    if (customerUser?.displayName && !customerName.trim()) {
+      setCustomerName(customerUser.displayName.trim());
+    }
+  }, [customerUser?.displayName, customerName]);
+
   if (!isOpen) return null;
 
   const subtotalIqd = cartItems.reduce(
@@ -62,7 +83,17 @@ export function CartDrawer({
   const itemsCount = cartItems.reduce((sum, entry) => sum + entry.quantity, 0);
   const deliveryFeeIqd =
     orderType === 'delivery' && cartItems.length > 0 ? settings.deliveryFee : 0;
-  const totalIqd = subtotalIqd + deliveryFeeIqd;
+
+  const loyaltyRequired = Math.max(1, settings.loyaltyOrdersRequired ?? 5);
+  const maxLoyaltyDiscount = Math.max(0, settings.loyaltyDiscountIqd ?? 0);
+  const loyaltyActive = Boolean(settings.loyaltyEnabled) && maxLoyaltyDiscount > 0;
+  const loyaltyEligible = loyaltyActive && loyaltyProgressCount >= loyaltyRequired;
+  const discountIqd =
+    loyaltyEligible && cartItems.length > 0
+      ? Math.min(maxLoyaltyDiscount, subtotalIqd)
+      : 0;
+
+  const totalIqd = Math.max(0, subtotalIqd - discountIqd) + deliveryFeeIqd;
 
   const belowMinimum =
     orderType === 'delivery' &&
@@ -149,6 +180,14 @@ export function CartDrawer({
       ...(orderType === 'delivery'
         ? [`أجرة التوصيل: ${formatIqd(deliveryFeeIqd, settings.currencyLabel)}`]
         : []),
+      ...(discountIqd > 0
+        ? [
+            `خصم فعالية الولاء (مكافأة الطلب رقم ${loyaltyRequired + 1}): -${formatIqd(
+              discountIqd,
+              settings.currencyLabel
+            )}`,
+          ]
+        : []),
       `*الإجمالي النهائي: ${formatIqd(totalIqd, settings.currencyLabel)}*`,
       `----------------`,
       `الاسم: ${customerName.trim()}`,
@@ -169,6 +208,7 @@ export function CartDrawer({
     try {
       await submitOrderRecord({
         orderNumber,
+        customerUid: customerUser?.uid ?? '',
         customerName: customerName.trim(),
         customerPhone: orderType === 'delivery' ? customerPhone.trim() : '',
         orderType,
@@ -181,14 +221,32 @@ export function CartDrawer({
         itemsCount,
         subtotalIqd,
         deliveryFeeIqd,
+        discountIqd,
         totalIqd,
       });
+
+      const savedAddressOrTable =
+        orderType === 'pickup' && !addressOrTable.trim()
+          ? 'استلام من الفرع'
+          : addressOrTable.trim();
 
       setReceipt({
         orderNumber,
         whatsappUrl,
         formattedMessage,
         totalIqd,
+      });
+      onOrderRecorded?.({
+        orderNumber,
+        totalIqd,
+        discountIqd,
+        orderType,
+        addressOrTable: savedAddressOrTable,
+        itemsSummary,
+        itemsCount,
+        status: 'new',
+        createdAtIso: new Date().toISOString(),
+        whatsappUrl,
       });
       onClearCart();
     } catch (err) {
@@ -426,6 +484,35 @@ export function CartDrawer({
                 </div>
               </div>
 
+              {/* Customer Sign-in / Identity Strip */}
+              {customerUser ? (
+                <div className="flex items-center justify-between gap-2 px-3 py-2 bg-[#FAF6F0] border border-[#EAE1D6] rounded-lg text-xs text-[#231712]">
+                  <span className="flex items-center gap-1.5 font-medium truncate">
+                    <UserCheck className="w-3.5 h-3.5 text-[#15803D] shrink-0" aria-hidden="true" />
+                    <span className="truncate">
+                      مسجّل باسم: {customerUser.displayName || customerUser.email}
+                    </span>
+                  </span>
+                </div>
+              ) : (
+                onCustomerSignIn && (
+                  <button
+                    type="button"
+                    disabled={authLoading}
+                    onClick={() => void onCustomerSignIn()}
+                    className="w-full px-3 py-2 bg-[#FAF6F0] hover:bg-[#F3ECE2] border border-[#EAE1D6] rounded-lg text-xs font-semibold text-[#231712] flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <LogIn className="w-3.5 h-3.5 text-[#9A6B3B]" aria-hidden="true" />
+                      <span>تسجيل دخول الزبون عبر Google (اختياري)</span>
+                    </span>
+                    <span className="text-[11px] text-[#786557]">
+                      {authLoading ? 'جاري...' : 'دخول'}
+                    </span>
+                  </button>
+                )
+              )}
+
               {/* Customer Details */}
               <div className="space-y-3">
                 <div>
@@ -508,6 +595,33 @@ export function CartDrawer({
 
             {/* Footer Totals + Submit */}
             <div className="p-6 border-t border-[#E7E5E4] bg-[#FAF9F7] space-y-3">
+              {loyaltyActive && (
+                <div
+                  className={`px-3.5 py-2.5 rounded-xl border text-xs font-medium ${
+                    loyaltyEligible
+                      ? 'bg-emerald-50 border-emerald-200 text-[#15803D]'
+                      : 'bg-white border-[#E7E5E4] text-[#57534E]'
+                  }`}
+                >
+                  {loyaltyEligible ? (
+                    <span>
+                      مبروك! تم تفعيل خصم الطلب رقم {loyaltyRequired + 1} بقيمة{' '}
+                      <strong className="font-mono-num">
+                        {formatIqd(discountIqd, settings.currencyLabel)}
+                      </strong>
+                    </span>
+                  ) : (
+                    <span>
+                      فعالية الولاء: <strong className="font-mono-num">{loyaltyProgressCount}/{loyaltyRequired}</strong> — متبقي{' '}
+                      <strong className="font-mono-num">{loyaltyRequired - loyaltyProgressCount}</strong> للحصول على خصم{' '}
+                      <strong className="font-mono-num">
+                        {formatIqd(maxLoyaltyDiscount, settings.currencyLabel)}
+                      </strong>
+                    </span>
+                  )}
+                </div>
+              )}
+
               <div className="space-y-1.5 text-sm">
                 <div className="flex items-center justify-between text-[#57534E]">
                   <span>المجموع الفرعي ({itemsCount})</span>
@@ -520,6 +634,14 @@ export function CartDrawer({
                     <span>أجرة التوصيل</span>
                     <span className="font-mono-num">
                       {formatIqd(deliveryFeeIqd, settings.currencyLabel)}
+                    </span>
+                  </div>
+                )}
+                {discountIqd > 0 && (
+                  <div className="flex items-center justify-between text-[#15803D] font-semibold">
+                    <span>خصم فعالية الولاء</span>
+                    <span className="font-mono-num">
+                      -{formatIqd(discountIqd, settings.currencyLabel)}
                     </span>
                   </div>
                 )}

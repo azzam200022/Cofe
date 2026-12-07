@@ -38,6 +38,7 @@ export function MenuItemCard({
       <div className="relative aspect-[4/3] w-full bg-[#EDE5DA] overflow-hidden">
         {item.imageUrl && !imgFailed ? (
           <img
+            key={item.imageUrl}
             src={item.imageUrl}
             alt={item.nameAr}
             referrerPolicy="no-referrer"

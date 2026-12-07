@@ -1,20 +1,27 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import {
   Bike,
   Check,
   ChevronLeft,
+  ClipboardList,
   Coffee,
   Copy,
   Download,
+  Gift,
   Headphones,
+  LogIn,
+  LogOut,
   MessageCircle,
   Minus,
   Plus,
   QrCode,
   Search,
+  Settings,
   Share2,
   ShieldCheck,
   ShoppingBag,
+  User as UserIcon,
   X,
 } from 'lucide-react';
 import QRCode from 'qrcode';
@@ -30,14 +37,29 @@ import {
   formatIqd,
   getCategoryImage,
 } from './data/defaultMenu';
-import { fetchPublicStorefront } from './services/menuService';
+import { auth, googleProvider } from './firebase';
+import {
+  checkIsAdminUser,
+  fetchCustomerOrders,
+  fetchPublicStorefront,
+} from './services/menuService';
 import {
   CafeSettings,
   CartItem,
   Category,
+  CustomerSavedOrder,
   ItemSize,
   MenuItem,
+  OrderRecord,
+  OrderStatus,
 } from './types';
+
+const CUSTOMER_ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
+  new: 'جديد',
+  preparing: 'قيد التحضير',
+  completed: 'مكتمل',
+  cancelled: 'ملغي',
+};
 
 function StorefrontApp() {
   const [viewMode, setViewMode] = useState<'menu' | 'admin'>('menu');
@@ -62,6 +84,176 @@ function StorefrontApp() {
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [qrCopied, setQrCopied] = useState(false);
+
+  const [customerUser, setCustomerUser] = useState<User | null>(null);
+  const [isAdminAccount, setIsAdminAccount] = useState(false);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [accountModalOpen, setAccountModalOpen] = useState(false);
+  const [savedOrders, setSavedOrders] = useState<CustomerSavedOrder[]>([]);
+  const [remoteOrders, setRemoteOrders] = useState<OrderRecord[]>([]);
+  const [myOrdersOpen, setMyOrdersOpen] = useState(false);
+  const [loadingOrders, setLoadingOrders] = useState(false);
+
+  const loadCustomerRemoteOrders = useCallback(async (uid: string | undefined) => {
+    if (!uid) {
+      setRemoteOrders([]);
+      return;
+    }
+    setLoadingOrders(true);
+    try {
+      const list = await fetchCustomerOrders(uid);
+      setRemoteOrders(list);
+    } finally {
+      setLoadingOrders(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (currentUser) => {
+      setCustomerUser(currentUser);
+      if (currentUser) {
+        const [adminAccess] = await Promise.all([
+          checkIsAdminUser(currentUser.uid, currentUser.email),
+          loadCustomerRemoteOrders(currentUser.uid),
+        ]);
+        setIsAdminAccount(adminAccess);
+      } else {
+        setIsAdminAccount(false);
+        setRemoteOrders([]);
+      }
+    });
+    return unsub;
+  }, [loadCustomerRemoteOrders]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const storageKey = customerUser
+      ? `bin_saleem_orders_${customerUser.uid}`
+      : 'bin_saleem_orders_guest';
+    try {
+      const raw = window.localStorage.getItem(storageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as CustomerSavedOrder[];
+        setSavedOrders(Array.isArray(parsed) ? parsed.slice(0, 20) : []);
+      } else {
+        setSavedOrders([]);
+      }
+    } catch {
+      setSavedOrders([]);
+    }
+  }, [customerUser]);
+
+  async function handleCustomerSignIn() {
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      const cred = await signInWithPopup(auth, googleProvider);
+      const adminAccess = await checkIsAdminUser(cred.user.uid, cred.user.email);
+      setIsAdminAccount(adminAccess);
+      setAccountModalOpen(false);
+      if (adminAccess) {
+        setViewMode('admin');
+      } else {
+        setViewMode('menu');
+      }
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        return;
+      }
+      if (code === 'auth/unauthorized-domain') {
+        setAuthError(
+          'يرجى إضافة رابط التطبيق إلى Authorized domains في إعدادات Firebase Authentication.'
+        );
+      } else if (code === 'auth/operation-not-allowed') {
+        setAuthError('يرجى تفعيل تسجيل الدخول عبر Google في Firebase Authentication.');
+      } else {
+        setAuthError('تعذر تسجيل الدخول عبر Google، يرجى المحاولة مرة أخرى.');
+      }
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  async function handleCustomerSignOut() {
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      await signOut(auth);
+      setAccountModalOpen(false);
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  function handleOrderRecorded(order: CustomerSavedOrder) {
+    setSavedOrders((prev) => {
+      const next = [order, ...prev.filter((o) => o.orderNumber !== order.orderNumber)].slice(0, 20);
+      if (typeof window !== 'undefined') {
+        const storageKey = customerUser
+          ? `bin_saleem_orders_${customerUser.uid}`
+          : 'bin_saleem_orders_guest';
+        try {
+          window.localStorage.setItem(storageKey, JSON.stringify(next));
+        } catch {
+          // Ignore storage quota errors
+        }
+      }
+      return next;
+    });
+    if (customerUser?.uid) {
+      void loadCustomerRemoteOrders(customerUser.uid);
+    }
+  }
+
+  const mergedCustomerOrders = useMemo<CustomerSavedOrder[]>(() => {
+    const localByNumber = new Map(savedOrders.map((o) => [o.orderNumber, o]));
+    const combined: CustomerSavedOrder[] = [];
+    const seen = new Set<string>();
+
+    for (const remote of remoteOrders) {
+      seen.add(remote.orderNumber);
+      const localMatch = localByNumber.get(remote.orderNumber);
+      const createdSeconds =
+        typeof (remote.createdAt as { seconds?: number } | undefined)?.seconds === 'number'
+          ? (remote.createdAt as { seconds: number }).seconds * 1000
+          : Date.now();
+      combined.push({
+        orderNumber: remote.orderNumber,
+        totalIqd: remote.totalIqd,
+        discountIqd: remote.discountIqd ?? localMatch?.discountIqd ?? 0,
+        orderType: remote.orderType,
+        addressOrTable: remote.addressOrTable,
+        itemsSummary: remote.itemsSummary,
+        itemsCount: remote.itemsCount,
+        status: remote.status,
+        createdAtIso: localMatch?.createdAtIso ?? new Date(createdSeconds).toISOString(),
+        whatsappUrl: localMatch?.whatsappUrl ?? '',
+      });
+    }
+
+    for (const local of savedOrders) {
+      if (!seen.has(local.orderNumber)) {
+        combined.push(local);
+      }
+    }
+
+    return combined;
+  }, [remoteOrders, savedOrders]);
+
+  const loyaltyProgressCount = useMemo(() => {
+    let count = 0;
+    for (const ord of mergedCustomerOrders) {
+      if (ord.status === 'cancelled') continue;
+      if ((ord.discountIqd ?? 0) > 0) break;
+      count += 1;
+    }
+    return count;
+  }, [mergedCustomerOrders]);
 
   const shareMenuUrl = useMemo(() => {
     if (typeof window === 'undefined') return '';
@@ -331,22 +523,55 @@ function StorefrontApp() {
             </a>
             <button
               type="button"
+              onClick={() => {
+                setMyOrdersOpen(true);
+                if (customerUser?.uid) {
+                  void loadCustomerRemoteOrders(customerUser.uid);
+                }
+              }}
+              className="hover:text-[#231712] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              طلباتي
+            </button>
+            <button
+              type="button"
               onClick={() => setQrModalOpen(true)}
               className="hover:text-[#231712] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               باركود المنيو
             </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('admin')}
-              className="hover:text-[#231712] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              إدارة المنيو
-            </button>
           </nav>
 
-          {/* Zone 3: Primary Cart Action */}
-          <div className="flex items-center shrink-0">
+          {/* Zone 3: Unified Sign-in + Primary Cart Action */}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setAuthError(null);
+                setAccountModalOpen(true);
+              }}
+              aria-label={customerUser ? 'حسابي' : 'تسجيل دخول'}
+              className="min-h-[42px] px-3 sm:px-3.5 py-2 bg-[#FAF6F0] hover:bg-[#EAE1D6] border border-[#E2D6C8] text-[#231712] text-xs font-semibold rounded-full transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer"
+            >
+              {customerUser?.photoURL ? (
+                <img
+                  src={customerUser.photoURL}
+                  alt={customerUser.displayName ?? 'حسابي'}
+                  referrerPolicy="no-referrer"
+                  className="w-5 h-5 rounded-full object-cover"
+                />
+              ) : customerUser ? (
+                <UserIcon className="w-4 h-4 text-[#9A6B3B]" aria-hidden="true" />
+              ) : (
+                <LogIn className="w-4 h-4 text-[#9A6B3B]" aria-hidden="true" />
+              )}
+              <span className="max-w-[92px] truncate">
+                {customerUser
+                  ? customerUser.displayName?.split(' ')[0] || 'حسابي'
+                  : 'تسجيل دخول'}
+              </span>
+            </button>
+
             <button
               type="button"
               onClick={() => setCartOpen(true)}
@@ -418,6 +643,14 @@ function StorefrontApp() {
                     <span>اطلب الآن</span>
                     <ChevronLeft className="w-4 h-4" aria-hidden="true" />
                   </a>
+                  <button
+                    type="button"
+                    onClick={() => setQrModalOpen(true)}
+                    className="min-h-[44px] px-5 py-2.5 bg-white/10 hover:bg-white/15 border border-[#D6BE9B]/35 text-[#FAF6F0] text-sm font-semibold rounded-full transition-colors inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
+                  >
+                    <QrCode className="w-4 h-4 text-[#D6BE9B]" aria-hidden="true" />
+                    <span>باركود المنيو</span>
+                  </button>
                   {scannedTable && (
                     <span className="text-xs text-[#D6BE9B] font-medium">
                       طاولة رقم {scannedTable}
@@ -704,6 +937,25 @@ function StorefrontApp() {
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
+                onClick={() => {
+                  setMyOrdersOpen(true);
+                  if (customerUser?.uid) {
+                    void loadCustomerRemoteOrders(customerUser.uid);
+                  }
+                }}
+                className="min-h-[36px] px-3.5 py-1.5 rounded-full bg-[#FAF6F0] border border-[#EAE1D6] hover:border-[#9A6B3B] text-[#231712] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              >
+                <ClipboardList className="w-3.5 h-3.5 text-[#9A6B3B]" aria-hidden="true" />
+                <span>طلباتي</span>
+                {mergedCustomerOrders.length > 0 && (
+                  <span className="font-mono-num text-[11px] text-[#9A6B3B]">
+                    ({mergedCustomerOrders.length})
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setQrModalOpen(true)}
                 aria-label="مشاركة أو تحميل باركود المنيو"
                 className="flex w-9 h-9 rounded-full bg-[#FAF6F0] border border-[#EAE1D6] hover:border-[#9A6B3B] items-center justify-center text-[#231712] cursor-pointer"
@@ -892,17 +1144,22 @@ function StorefrontApp() {
             </a>
             <button
               type="button"
+              onClick={() => {
+                setMyOrdersOpen(true);
+                if (customerUser?.uid) {
+                  void loadCustomerRemoteOrders(customerUser.uid);
+                }
+              }}
+              className="hover:text-[#231712] cursor-pointer"
+            >
+              طلباتي
+            </button>
+            <button
+              type="button"
               onClick={() => setQrModalOpen(true)}
               className="hover:text-[#231712] cursor-pointer"
             >
               باركود المنيو
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('admin')}
-              className="hover:text-[#231712] cursor-pointer"
-            >
-              لوحة تحكم المدير
             </button>
           </div>
         </div>
@@ -915,6 +1172,11 @@ function StorefrontApp() {
         cartItems={cartItems}
         settings={settings}
         initialTable={scannedTable}
+        customerUser={customerUser}
+        loyaltyProgressCount={loyaltyProgressCount}
+        onCustomerSignIn={handleCustomerSignIn}
+        authLoading={authLoading}
+        onOrderRecorded={handleOrderRecorded}
         onUpdateQuantity={handleUpdateQuantity}
         onRemoveItem={handleRemoveItem}
         onClearCart={() => setCartItems([])}
@@ -995,6 +1257,313 @@ function StorefrontApp() {
                   )}
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Customer Sign-in & Account Modal */}
+      {accountModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="حساب الزبون"
+        >
+          <div className="bg-[#FAF6F0] border border-[#EAE1D6] rounded-2xl max-w-sm w-full p-6 space-y-5 shadow-xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-[#231712]">
+                {customerUser ? 'حسابي في بن سليم' : 'تسجيل الدخول'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setAccountModalOpen(false)}
+                aria-label="إغلاق"
+                className="p-1.5 rounded-lg text-[#6B5A4E] hover:bg-[#EAE1D6] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {customerUser ? (
+              <div className="space-y-4">
+                <div className="flex items-center gap-3 p-3.5 bg-white border border-[#EAE1D6] rounded-xl">
+                  {customerUser.photoURL ? (
+                    <img
+                      src={customerUser.photoURL}
+                      alt={customerUser.displayName ?? 'الزبون'}
+                      referrerPolicy="no-referrer"
+                      className="w-11 h-11 rounded-full object-cover border border-[#D6BE9B]"
+                    />
+                  ) : (
+                    <div className="w-11 h-11 rounded-full bg-[#F6F1EA] border border-[#D6BE9B] flex items-center justify-center text-[#9A6B3B]">
+                      <UserIcon className="w-5 h-5" />
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-bold text-[#231712] truncate">
+                      {customerUser.displayName || 'زبون بن سليم'}
+                    </div>
+                    {customerUser.email && (
+                      <div className="text-xs text-[#6B5A4E] truncate" dir="ltr">
+                        {customerUser.email}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {isAdminAccount && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAccountModalOpen(false);
+                      setViewMode('admin');
+                    }}
+                    className="w-full min-h-[44px] px-4 py-2.5 bg-[#231712] hover:bg-[#9A6B3B] text-white text-xs font-bold rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Settings className="w-4 h-4" aria-hidden="true" />
+                    <span>فتح لوحة تحكم المدير</span>
+                  </button>
+                )}
+
+                {savedOrders.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="text-xs font-bold text-[#5C493E]">
+                      طلباتي الأخيرة
+                    </div>
+                    <div className="max-h-48 overflow-y-auto space-y-2">
+                      {savedOrders.map((ord) => (
+                        <div
+                          key={ord.orderNumber}
+                          className="p-3 bg-white border border-[#EAE1D6] rounded-xl flex items-center justify-between gap-3 text-xs"
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="font-mono-num font-bold text-[#231712]">
+                              #{ord.orderNumber}
+                            </div>
+                            <div className="text-[#6B5A4E] truncate">
+                              {ord.orderType === 'dine_in' ? 'صالة' : 'توصيل'} ·{' '}
+                              {ord.addressOrTable || 'المقهى'}
+                            </div>
+                          </div>
+                          <div className="text-left shrink-0 space-y-1">
+                            <div className="font-mono-num font-bold text-[#9A6B3B]">
+                              {formatIqd(ord.totalIqd, settings.currencyLabel)}
+                            </div>
+                            <a
+                              href={ord.whatsappUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-block text-[11px] font-semibold text-[#15803D] hover:underline"
+                            >
+                              واتساب
+                            </a>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  disabled={authLoading}
+                  onClick={() => void handleCustomerSignOut()}
+                  className="w-full min-h-[42px] px-4 py-2 bg-white border border-[#EAE1D6] hover:border-red-300 text-red-700 text-xs font-bold rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <LogOut className="w-4 h-4" aria-hidden="true" />
+                  <span>تسجيل الخروج</span>
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-4 text-center">
+                <p className="text-xs text-[#5C493E] leading-relaxed">
+                  سجّل دخولك عبر حساب Google لحفظ اسمك تلقائياً عند الطلب ومتابعة طلباتك الأخيرة بسهولة.
+                </p>
+
+                {authError && (
+                  <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700 text-right">
+                    {authError}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  disabled={authLoading}
+                  onClick={() => void handleCustomerSignIn()}
+                  className="w-full min-h-[46px] px-4 py-2.5 bg-[#231712] hover:bg-[#9A6B3B] disabled:opacity-60 text-white text-sm font-bold rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <LogIn className="w-4 h-4" aria-hidden="true" />
+                  <span>
+                    {authLoading ? 'جاري تسجيل الدخول...' : 'الدخول عبر Google'}
+                  </span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* My Orders & Loyalty Modal */}
+      {myOrdersOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="طلباتي"
+        >
+          <div className="bg-[#FAF6F0] border border-[#EAE1D6] rounded-2xl max-w-md w-full max-h-[88vh] flex flex-col shadow-xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-[#EAE1D6] flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <ClipboardList className="w-5 h-5 text-[#9A6B3B]" aria-hidden="true" />
+                <h3 className="text-base font-bold text-[#231712]">طلباتي</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMyOrdersOpen(false)}
+                aria-label="إغلاق"
+                className="p-1.5 rounded-lg text-[#6B5A4E] hover:bg-[#EAE1D6] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5 space-y-4">
+              {settings.loyaltyEnabled && (settings.loyaltyDiscountIqd ?? 0) > 0 && (() => {
+                const required = Math.max(1, settings.loyaltyOrdersRequired ?? 5);
+                const discount = settings.loyaltyDiscountIqd ?? 0;
+                const progress = Math.min(required, loyaltyProgressCount);
+                const unlocked = loyaltyProgressCount >= required;
+                const pct = Math.round((progress / required) * 100);
+                return (
+                  <div
+                    className={`p-4 rounded-xl border space-y-2.5 ${
+                      unlocked
+                        ? 'bg-emerald-50 border-emerald-200'
+                        : 'bg-white border-[#EAE1D6]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-bold text-[#231712]">
+                        <Gift
+                          className={`w-4 h-4 ${unlocked ? 'text-[#15803D]' : 'text-[#9A6B3B]'}`}
+                          aria-hidden="true"
+                        />
+                        <span>
+                          فعالية الولاء · كل {required} طلبات خصم{' '}
+                          {formatIqd(discount, settings.currencyLabel)}
+                        </span>
+                      </div>
+                      <span className="font-mono-num text-xs font-bold text-[#9A6B3B]">
+                        {progress}/{required}
+                      </span>
+                    </div>
+
+                    <div className="h-2 w-full bg-[#EDE5DA] rounded-full overflow-hidden">
+                      <div
+                        className={`h-full transition-all duration-300 ${
+                          unlocked ? 'bg-[#15803D]' : 'bg-[#9A6B3B]'
+                        }`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+
+                    <p className="text-xs text-[#5C493E]">
+                      {unlocked ? (
+                        <span className="font-bold text-[#15803D]">
+                          مبروك! خصم {formatIqd(discount, settings.currencyLabel)} جاهز وسيُطبّق تلقائياً في طلبك القادم.
+                        </span>
+                      ) : (
+                        <span>
+                          متبقي <strong className="font-mono-num">{required - progress}</strong> طلبات للحصول على خصم{' '}
+                          <strong className="font-mono-num">
+                            {formatIqd(discount, settings.currencyLabel)}
+                          </strong>{' '}
+                          على الطلب رقم {required + 1}.
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                );
+              })()}
+
+              {loadingOrders ? (
+                <div className="py-8 text-center text-xs text-[#786557]">
+                  جاري تحميل سجل طلباتك...
+                </div>
+              ) : mergedCustomerOrders.length === 0 ? (
+                <div className="bg-white border border-[#EAE1D6] rounded-xl p-8 text-center space-y-3">
+                  <ClipboardList className="w-10 h-10 text-[#D6BE9B] mx-auto stroke-[1.5]" />
+                  <p className="text-sm font-bold text-[#231712]">
+                    لم تقم بأي طلبات بعد
+                  </p>
+                  <p className="text-xs text-[#6B5A4E]">
+                    اختر مشروباتك ومعجناتك من المنيو وستظهر جميع طلباتك هنا تلقائياً.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setMyOrdersOpen(false)}
+                    className="px-5 py-2 bg-[#231712] hover:bg-[#9A6B3B] text-white text-xs font-bold rounded-full cursor-pointer"
+                  >
+                    تصفح المنيو
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {mergedCustomerOrders.map((ord) => (
+                    <div
+                      key={ord.orderNumber}
+                      className="p-4 bg-white border border-[#EAE1D6] rounded-xl space-y-2.5 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#F3ECE2]">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono-num font-bold text-[#231712]">
+                            #{ord.orderNumber}
+                          </span>
+                          <span className="text-[#786557]">·</span>
+                          <span className="text-[#5C493E]">
+                            {ord.orderType === 'dine_in' ? 'صالة' : 'توصيل'}
+                          </span>
+                        </div>
+                        <span className="font-semibold text-[#9A6B3B]">
+                          {CUSTOMER_ORDER_STATUS_LABEL[ord.status ?? 'new']}
+                        </span>
+                      </div>
+
+                      {ord.itemsSummary && (
+                        <pre className="text-[11px] text-[#5C493E] whitespace-pre-wrap font-sans leading-relaxed">
+                          {ord.itemsSummary}
+                        </pre>
+                      )}
+
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <div className="space-y-0.5">
+                          <div className="font-mono-num text-sm font-bold text-[#231712]">
+                            {formatIqd(ord.totalIqd, settings.currencyLabel)}
+                          </div>
+                          {(ord.discountIqd ?? 0) > 0 && (
+                            <div className="text-[11px] font-medium text-[#15803D]">
+                              شمل خصم {formatIqd(ord.discountIqd ?? 0, settings.currencyLabel)}
+                            </div>
+                          )}
+                        </div>
+
+                        {ord.whatsappUrl && (
+                          <a
+                            href={ord.whatsappUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-3 py-1.5 bg-[#15803D] hover:bg-[#166534] text-white text-[11px] font-bold rounded-lg inline-flex items-center gap-1"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>واتساب</span>
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>
