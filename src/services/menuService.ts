@@ -53,6 +53,61 @@ export function sanitizeId(raw: string, fallbackPrefix = 'item'): string {
   return `${fallbackPrefix}_${Date.now().toString(36)}`;
 }
 
+const DEFAULT_CATEGORY_IMAGE_MAP = new Map(
+  DEFAULT_CATEGORIES.map((c) => [c.id, c.imageUrl ?? ''])
+);
+const DEFAULT_ITEM_IMAGE_MAP = new Map(
+  DEFAULT_MENU_ITEMS.map((i) => [i.id, i.imageUrl])
+);
+const LEGACY_MISMATCHED_CATEGORY_IMAGES: Record<string, string> = {
+  iced_tea: '/src/assets/images/cat_mojito_1796653371453.jpg',
+  fresh_juice: '/src/assets/images/cat_smoothie_juice_1796653378560.jpg',
+  water: '/src/assets/images/cat_iced_coffee_1796652402992.jpg',
+};
+const LEGACY_MISMATCHED_ITEM_IMAGES: Record<string, string> = {
+  tea_1: '/src/assets/images/cat_mojito_1796653371453.jpg',
+  tea_2: '/src/assets/images/cat_mojito_1796653371453.jpg',
+  hot_1: '/src/assets/images/cat_hot_coffee_1796652404384.jpg',
+  hot_2: '/src/assets/images/cat_hot_coffee_1796652404384.jpg',
+  hot_6: '/src/assets/images/cat_hot_coffee_1796652404384.jpg',
+  hot_7: '/src/assets/images/cat_hot_coffee_1796652404384.jpg',
+  hot_8: '/src/assets/images/cat_hot_coffee_1796652404384.jpg',
+  hot_9: '/src/assets/images/cat_hot_coffee_1796652404384.jpg',
+  hot_10: '/src/assets/images/cat_hot_coffee_1796652404384.jpg',
+  hot_11: '/src/assets/images/cat_hot_coffee_1796652404384.jpg',
+  hot_12: '/src/assets/images/cat_hot_coffee_1796652404384.jpg',
+  hot_13: '/src/assets/images/cat_hot_coffee_1796652404384.jpg',
+  juice_1: '/src/assets/images/cat_smoothie_juice_1796653378560.jpg',
+  juice_2: '/src/assets/images/cat_smoothie_juice_1796653378560.jpg',
+  juice_3: '/src/assets/images/cat_smoothie_juice_1796653378560.jpg',
+  juice_4: '/src/assets/images/cat_smoothie_juice_1796653378560.jpg',
+  juice_5: '/src/assets/images/cat_smoothie_juice_1796653378560.jpg',
+  juice_6: '/src/assets/images/cat_smoothie_juice_1796653378560.jpg',
+  juice_7: '/src/assets/images/cat_smoothie_juice_1796653378560.jpg',
+  juice_8: '/src/assets/images/cat_smoothie_juice_1796653378560.jpg',
+  cake_1: '/src/assets/images/cat_sweets_cake_1796652404710.jpg',
+  cake_2: '/src/assets/images/cat_sweets_cake_1796652404710.jpg',
+  cake_3: '/src/assets/images/cat_sweets_cake_1796652404710.jpg',
+  cake_4: '/src/assets/images/cat_sweets_cake_1796652404710.jpg',
+  water_1: '/src/assets/images/cat_iced_coffee_1796652402992.jpg',
+};
+
+function resolveMatchedCategoryImage(id: string, currentUrl?: string): string {
+  const url = (currentUrl ?? '').trim();
+  if (!url || LEGACY_MISMATCHED_CATEGORY_IMAGES[id] === url) {
+    return DEFAULT_CATEGORY_IMAGE_MAP.get(id) ?? url;
+  }
+  return url;
+}
+
+function resolveMatchedItemImage(id: string, currentUrl?: string): string {
+  const url = (currentUrl ?? '').trim();
+  if (!url || LEGACY_MISMATCHED_ITEM_IMAGES[id] === url) {
+    return DEFAULT_ITEM_IMAGE_MAP.get(id) ?? url;
+  }
+  return url;
+}
+
 export async function fetchPublicStorefront(): Promise<{
   settings: CafeSettings;
   categories: Category[];
@@ -82,7 +137,14 @@ export async function fetchPublicStorefront(): Promise<{
     );
     const catSnap = await getDocs(catQuery);
     categories = catSnap.docs
-      .map((d) => ({ ...(d.data() as Omit<Category, 'id'>), id: d.id }))
+      .map((d) => {
+        const data = d.data() as Omit<Category, 'id'>;
+        return {
+          ...data,
+          id: d.id,
+          imageUrl: resolveMatchedCategoryImage(d.id, data.imageUrl),
+        };
+      })
       .sort((a, b) => a.sortOrder - b.sortOrder);
     if (categories.length > 0) hasDbData = true;
   } catch (error) {
@@ -97,7 +159,14 @@ export async function fetchPublicStorefront(): Promise<{
     );
     const itemsSnap = await getDocs(itemsQuery);
     items = itemsSnap.docs
-      .map((d) => ({ ...(d.data() as Omit<MenuItem, 'id'>), id: d.id }))
+      .map((d) => {
+        const data = d.data() as Omit<MenuItem, 'id'>;
+        return {
+          ...data,
+          id: d.id,
+          imageUrl: resolveMatchedItemImage(d.id, data.imageUrl),
+        };
+      })
       .sort((a, b) => a.sortOrder - b.sortOrder);
     if (items.length > 0) hasDbData = true;
   } catch (error) {
@@ -156,7 +225,14 @@ export async function fetchAdminData(): Promise<{
   try {
     const snap = await getDocs(query(collection(db, 'categories'), limit(50)));
     categories = snap.docs
-      .map((d) => ({ ...(d.data() as Omit<Category, 'id'>), id: d.id }))
+      .map((d) => {
+        const data = d.data() as Omit<Category, 'id'>;
+        return {
+          ...data,
+          id: d.id,
+          imageUrl: resolveMatchedCategoryImage(d.id, data.imageUrl),
+        };
+      })
       .sort((a, b) => a.sortOrder - b.sortOrder);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'categories');
@@ -165,7 +241,14 @@ export async function fetchAdminData(): Promise<{
   try {
     const snap = await getDocs(query(collection(db, 'menuItems'), limit(250)));
     items = snap.docs
-      .map((d) => ({ ...(d.data() as Omit<MenuItem, 'id'>), id: d.id }))
+      .map((d) => {
+        const data = d.data() as Omit<MenuItem, 'id'>;
+        return {
+          ...data,
+          id: d.id,
+          imageUrl: resolveMatchedItemImage(d.id, data.imageUrl),
+        };
+      })
       .sort((a, b) => a.sortOrder - b.sortOrder);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'menuItems');

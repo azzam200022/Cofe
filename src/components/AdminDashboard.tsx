@@ -197,6 +197,10 @@ export function AdminDashboard({
     onBackToMenu();
   }
 
+  function handleExitAdminDashboard() {
+    onBackToMenu();
+  }
+
   async function handleImportStarterMenu() {
     setSavingAction(true);
     setErrorMessage(null);
@@ -569,22 +573,33 @@ export function AdminDashboard({
       {/* Sidebar (260px on desktop) */}
       <aside className="lg:w-[260px] shrink-0 bg-white border-b lg:border-b-0 lg:border-l border-[#E7E5E4] flex flex-col justify-between">
         <div className="p-5 space-y-6">
-          <div className="flex items-center gap-3 pb-4 border-b border-[#F5F5F4]">
-            <div className="w-10 h-10 rounded-full overflow-hidden border border-[#E7E5E4] bg-white shrink-0">
-              <img
-                src={BRAND_LOGO_URL}
-                alt="BIN SALEEM"
-                className="w-full h-full object-cover scale-[1.15]"
-              />
-            </div>
-            <div className="min-w-0">
-              <div className="text-sm font-bold text-[#1C1917] truncate">
-                لوحة إدارة بن سليم
+          <div className="flex items-center justify-between gap-3 pb-4 border-b border-[#F5F5F4]">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-full overflow-hidden border border-[#E7E5E4] bg-white shrink-0">
+                <img
+                  src={BRAND_LOGO_URL}
+                  alt="BIN SALEEM"
+                  className="w-full h-full object-cover scale-[1.15]"
+                />
               </div>
-              <div className="text-xs text-[#78716C] truncate dir-ltr text-right">
-                {user.email}
+              <div className="min-w-0">
+                <div className="text-sm font-bold text-[#1C1917] truncate">
+                  لوحة إدارة بن سليم
+                </div>
+                <div className="text-xs text-[#78716C] truncate dir-ltr text-right">
+                  {user.email}
+                </div>
               </div>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setLogoutConfirmOpen(true)}
+              className="px-3 py-2 text-xs font-semibold text-[#1C1917] bg-[#FAF9F7] hover:bg-[#F5F5F4] border border-[#E7E5E4] rounded-lg whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5 text-[#9A5B25]" />
+              <span>خروج</span>
+            </button>
           </div>
 
           <nav className="flex lg:flex-col gap-1.5 overflow-x-auto pb-1 lg:pb-0">
@@ -621,17 +636,6 @@ export function AdminDashboard({
             })}
           </nav>
         </div>
-
-        <div className="hidden lg:flex flex-col gap-2 p-5 border-t border-[#F5F5F4]">
-          <button
-            type="button"
-            onClick={() => setLogoutConfirmOpen(true)}
-            className="w-full px-3.5 py-2.5 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>تسجيل الخروج من لوحة التحكم</span>
-          </button>
-        </div>
       </aside>
 
       {/* Main Content Viewport */}
@@ -651,14 +655,6 @@ export function AdminDashboard({
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setLogoutConfirmOpen(true)}
-              className="lg:hidden px-3 py-2 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg whitespace-nowrap flex items-center gap-1 cursor-pointer"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>خروج</span>
-            </button>
             {activeTab === 'items' && (
               <button
                 type="button"
@@ -1881,7 +1877,7 @@ export function AdminDashboard({
             </div>
 
             <p className="text-sm text-[#57534E] leading-relaxed">
-              هل أنت متأكد من تسجيل الخروج والخروج من لوحة التحكم؟ لن يتم الخروج من اللوحة إلا بعد الضغط على زر الموافقة.
+              هل أنت متأكد من الخروج من لوحة التحكم؟ ستعود إلى واجهة الزبون مع بقاء حساب المدير مسجلاً دون تسجيل خروج.
             </p>
 
             <div className="flex items-center justify-end gap-2.5 pt-2">
@@ -1896,9 +1892,9 @@ export function AdminDashboard({
                 type="button"
                 onClick={() => {
                   setLogoutConfirmOpen(false);
-                  void handleLogout();
+                  handleExitAdminDashboard();
                 }}
-                className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer"
+                className="px-4 py-2 bg-[#1C1917] hover:bg-[#9A5B25] text-white text-xs font-bold rounded-lg transition-colors cursor-pointer"
               >
                 موافق — خروج من لوحة التحكم
               </button>
