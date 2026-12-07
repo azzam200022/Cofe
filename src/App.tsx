@@ -622,18 +622,29 @@ function StorefrontApp() {
                   </svg>
                 </div>
 
-                <div className="pt-1 flex flex-wrap items-center gap-3">
-                  <a
-                    href="#menu"
-                    className="min-h-[44px] px-6 py-2.5 bg-[#D6BE9B] hover:bg-[#E3CEAE] text-[#1D130E] text-sm font-bold rounded-full transition-colors inline-flex items-center gap-2 whitespace-nowrap"
+                <div className="pt-2 flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMyOrdersOpen(true);
+                      if (customerUser?.uid) {
+                        void loadCustomerRemoteOrders(customerUser.uid);
+                      }
+                    }}
+                    className="min-h-[46px] px-6 py-2.5 bg-[#D6BE9B] hover:bg-[#E3CEAE] text-[#1D130E] text-sm font-bold rounded-full shadow-md transition-all inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
                   >
-                    <span>اطلب الآن</span>
-                    <ChevronLeft className="w-4 h-4" aria-hidden="true" />
-                  </a>
+                    <ClipboardList className="w-4 h-4 text-[#1D130E]" aria-hidden="true" />
+                    <span>طلباتي</span>
+                    {mergedCustomerOrders.length > 0 && (
+                      <span className="font-mono-num text-xs bg-[#1D130E]/15 text-[#1D130E] font-bold px-2 py-0.5 rounded-full">
+                        {mergedCustomerOrders.length}
+                      </span>
+                    )}
+                  </button>
                   <button
                     type="button"
                     onClick={() => setQrModalOpen(true)}
-                    className="min-h-[44px] px-5 py-2.5 bg-white/10 hover:bg-white/15 border border-[#D6BE9B]/35 text-[#FAF6F0] text-sm font-semibold rounded-full transition-colors inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
+                    className="min-h-[46px] px-5 py-2.5 bg-white/12 hover:bg-white/20 border border-[#D6BE9B]/45 text-[#FAF6F0] text-sm font-semibold rounded-full shadow-sm transition-all inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
                   >
                     <QrCode className="w-4 h-4 text-[#D6BE9B]" aria-hidden="true" />
                     <span>باركود المنيو</span>
@@ -803,19 +814,14 @@ function StorefrontApp() {
           !searchQuery.trim() &&
           topSellingItems.length > 0 && (
             <section aria-label="الأكثر شراءً" className="space-y-4">
-              <div className="flex items-center justify-between gap-4">
-                <div className="flex items-center gap-3">
-                  <h2 className="text-xl sm:text-2xl font-bold text-[#231712] whitespace-nowrap">
-                    الأكثر شراءً
-                  </h2>
-                  <div className="hidden sm:block h-px w-16 bg-[#D6BE9B]" />
-                </div>
-                <span className="font-mono-num text-xs font-semibold text-[#786557]">
-                  1 · 2 · 3
-                </span>
+              <div className="flex items-center gap-3">
+                <h2 className="text-xl sm:text-2xl font-bold text-[#231712] whitespace-nowrap">
+                  الأكثر شراءً
+                </h2>
+                <div className="hidden sm:block h-px w-16 bg-[#D6BE9B]" />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="flex flex-nowrap overflow-x-auto snap-x snap-mandatory gap-3.5 pb-1 -mx-4 px-4 sm:mx-0 sm:px-0 sm:grid sm:grid-cols-3 sm:gap-4 sm:overflow-visible sm:pb-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {topSellingItems.map((item, index) => {
                   const rank = index + 1;
                   const cartKey = `${item.id}__medium`;
@@ -825,9 +831,9 @@ function StorefrontApp() {
                   return (
                     <article
                       key={item.id}
-                      className="bg-[#FAF6F0] border border-[#EAE1D6] rounded-2xl overflow-hidden flex flex-row sm:flex-col transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
+                      className="w-[66vw] max-w-[250px] shrink-0 snap-start sm:w-auto sm:max-w-none bg-[#FAF6F0] border border-[#EAE1D6] rounded-2xl overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
                     >
-                      <div className="relative w-28 sm:w-full aspect-square sm:aspect-[4/3] bg-[#EDE5DA] shrink-0 overflow-hidden">
+                      <div className="relative w-full aspect-[4/3] bg-[#EDE5DA] shrink-0 overflow-hidden">
                         <img
                           src={item.imageUrl}
                           alt={item.nameAr}
@@ -835,13 +841,14 @@ function StorefrontApp() {
                           className="w-full h-full object-cover"
                         />
                         <div
-                          className={`absolute top-2.5 right-2.5 w-7 h-7 rounded-lg font-mono-num text-xs font-bold flex items-center justify-center shadow-sm ${
+                          dir="ltr"
+                          className={`absolute top-2.5 right-2.5 px-2.5 h-7 rounded-lg font-mono-num text-xs font-bold flex items-center justify-center shadow-sm ${
                             rank === 1
-                              ? 'bg-[#D6BE9B] text-[#1D130E]'
-                              : 'bg-[#231712] text-[#FAF6F0]'
+                              ? 'bg-[#16A34A] text-white ring-2 ring-white/80'
+                              : 'bg-[#15803D] text-white'
                           }`}
                         >
-                          {rank}
+                          #{rank}
                         </div>
                       </div>
 

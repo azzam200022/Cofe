@@ -1652,7 +1652,7 @@ export function AdminDashboard({
                     }
                     className="accent-[#9A5B25]"
                   />
-                  <span>الأكثر شراءً (تصنيف 1 · 2 · 3)</span>
+                  <span>الأكثر شراءً (تصنيف #1 · #2 · #3)</span>
                 </label>
               </div>
 
