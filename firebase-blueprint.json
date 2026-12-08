@@ -38,6 +38,10 @@
           "type": "number",
           "description": "Minimum order amount in Iraqi Dinar (IQD)."
         },
+        "deliveryEnabled": {
+          "type": "boolean",
+          "description": "Whether delivery orders are currently enabled."
+        },
         "isOpen": {
           "type": "boolean",
           "description": "Whether the cafe is currently accepting orders."

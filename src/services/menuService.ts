@@ -303,6 +303,7 @@ export async function saveCafeSettings(
 
   const fullPayload = {
     ...legacyPayload,
+    deliveryEnabled: settings.deliveryEnabled !== false,
     loyaltyEnabled: Boolean(settings.loyaltyEnabled),
     loyaltyOrdersRequired: clampNumber(settings.loyaltyOrdersRequired ?? 5, 1, 50),
     loyaltyDiscountIqd: clampNumber(settings.loyaltyDiscountIqd ?? 0, 0, 1000000),
@@ -458,6 +459,7 @@ export async function importDefaultMenuBatch(): Promise<void> {
         includeLoyaltyFields
           ? {
               ...baseSettings,
+              deliveryEnabled: DEFAULT_SETTINGS.deliveryEnabled !== false,
               loyaltyEnabled: DEFAULT_SETTINGS.loyaltyEnabled,
               loyaltyOrdersRequired: DEFAULT_SETTINGS.loyaltyOrdersRequired,
               loyaltyDiscountIqd: DEFAULT_SETTINGS.loyaltyDiscountIqd,

@@ -1368,24 +1368,41 @@ export function AdminDashboard({
 
                 {settings.loyaltyEnabled && (settings.loyaltyDiscountIqd ?? 0) > 0 && (
                   <p className="text-xs font-medium text-[#9A5B25]">
-                    عند إتمام الزبون {settings.loyaltyOrdersRequired ?? 5} طلبات، يحصل تلقائياً على خصم{' '}
-                    {formatIqd(settings.loyaltyDiscountIqd ?? 0, settings.currencyLabel)} في الطلب رقم{' '}
-                    {(settings.loyaltyOrdersRequired ?? 5) + 1}.
+                    عند إتمام واكتمال {settings.loyaltyOrdersRequired ?? 5} طلبات (بحالة «مكتمل»)، يحصل الزبون تلقائياً على خصم{' '}
+                    {formatIqd(settings.loyaltyDiscountIqd ?? 0, settings.currencyLabel)} على الطلب رقم{' '}
+                    {(settings.loyaltyOrdersRequired ?? 5) + 1} (على قيمة الأصناف دون أجرة التوصيل).
                   </p>
                 )}
               </div>
 
-              <label className="flex items-center gap-2.5 text-sm font-medium text-[#1C1917] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={settings.isOpen}
-                  onChange={(e) =>
-                    setSettings({ ...settings, isOpen: e.target.checked })
-                  }
-                  className="w-4 h-4 accent-[#9A5B25]"
-                />
-                <span>المقهى مفتوح ويستقبل الطلبات حالياً</span>
-              </label>
+              <div className="space-y-3 pt-1">
+                <label className="flex items-center gap-2.5 text-sm font-medium text-[#1C1917] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={settings.deliveryEnabled === false}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        deliveryEnabled: !e.target.checked,
+                      })
+                    }
+                    className="w-4 h-4 accent-[#9A5B25]"
+                  />
+                  <span>منع قسم التوصيل مؤقتاً (الطلب داخل الصالة فقط)</span>
+                </label>
+
+                <label className="flex items-center gap-2.5 text-sm font-medium text-[#1C1917] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={settings.isOpen}
+                    onChange={(e) =>
+                      setSettings({ ...settings, isOpen: e.target.checked })
+                    }
+                    className="w-4 h-4 accent-[#9A5B25]"
+                  />
+                  <span>المقهى مفتوح ويستقبل الطلبات حالياً</span>
+                </label>
+              </div>
 
               <button
                 type="submit"

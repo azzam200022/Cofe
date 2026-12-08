@@ -53,6 +53,7 @@ export const DEFAULT_SETTINGS: CafeSettings = {
   currencyLabel: 'د.ع',
   deliveryFee: 3000,
   minOrderAmount: 5000,
+  deliveryEnabled: true,
   isOpen: true,
   workingHours: 'يومياً 8:00 صباحاً – 12:00 منتصف الليل',
   address: 'بغداد، العراق',

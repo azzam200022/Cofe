@@ -280,7 +280,9 @@ function StorefrontApp() {
     for (const ord of mergedCustomerOrders) {
       if (ord.status === 'cancelled') continue;
       if ((ord.discountIqd ?? 0) > 0) break;
-      count += 1;
+      if (ord.status === 'completed') {
+        count += 1;
+      }
     }
     return count;
   }, [mergedCustomerOrders]);
@@ -1470,13 +1472,16 @@ function StorefrontApp() {
                         </span>
                       ) : (
                         <span>
-                          متبقي <strong className="font-mono-num">{required - progress}</strong> طلبات للحصول على خصم{' '}
+                          متبقي <strong className="font-mono-num">{required - progress}</strong> طلبات مكتملة للحصول على خصم{' '}
                           <strong className="font-mono-num">
                             {formatIqd(discount, settings.currencyLabel)}
                           </strong>{' '}
                           على الطلب رقم {required + 1}.
                         </span>
                       )}
+                    </p>
+                    <p className="text-[11px] text-[#786557]">
+                      تُحتسب الطلبات المكتملة فقط ضمن نقاط الولاء بعد تأكيدها من الإدارة.
                     </p>
                   </div>
                 );

@@ -64,11 +64,19 @@ export function CartDrawer({
   const [receipt, setReceipt] = useState<ConfirmedReceipt | null>(null);
   const [copied, setCopied] = useState(false);
 
+  const deliveryEnabled = settings.deliveryEnabled !== false;
+
   useEffect(() => {
     if (customerUser?.displayName && !customerName.trim()) {
       setCustomerName(customerUser.displayName.trim());
     }
   }, [customerUser?.displayName, customerName]);
+
+  useEffect(() => {
+    if (!deliveryEnabled && orderType === 'delivery') {
+      setOrderType('dine_in');
+    }
+  }, [deliveryEnabled, orderType]);
 
   if (!isOpen) return null;
 
@@ -78,7 +86,9 @@ export function CartDrawer({
   );
   const itemsCount = cartItems.reduce((sum, entry) => sum + entry.quantity, 0);
   const deliveryFeeIqd =
-    orderType === 'delivery' && cartItems.length > 0 ? settings.deliveryFee : 0;
+    orderType === 'delivery' && deliveryEnabled && cartItems.length > 0
+      ? settings.deliveryFee
+      : 0;
 
   const loyaltyRequired = Math.max(1, settings.loyaltyOrdersRequired ?? 5);
   const maxLoyaltyDiscount = Math.max(0, settings.loyaltyDiscountIqd ?? 0);
@@ -93,6 +103,7 @@ export function CartDrawer({
 
   const belowMinimum =
     orderType === 'delivery' &&
+    deliveryEnabled &&
     settings.minOrderAmount > 0 &&
     subtotalIqd < settings.minOrderAmount;
 
@@ -107,8 +118,16 @@ export function CartDrawer({
     setErrorMsg(null);
 
     if (cartItems.length === 0) return;
+    if (!customerUser) {
+      setErrorMsg('يرجى تسجيل الدخول بحساب Google أولاً لحفظ بياناتك وإتمام الطلب.');
+      return;
+    }
     if (!settings.isOpen) {
       setErrorMsg('المقهى مغلق حالياً ولا يستقبل طلبات جديدة.');
+      return;
+    }
+    if (orderType === 'delivery' && !deliveryEnabled) {
+      setErrorMsg('خدمة التوصيل متوقفة حالياً، يرجى اختيار صالة داخل المقهى.');
       return;
     }
     if (!customerName.trim()) {
@@ -461,52 +480,72 @@ export function CartDrawer({
                   {(
                     [
                       { id: 'dine_in', label: 'صالة (داخل المقهى)' },
-                      { id: 'delivery', label: 'توصيل' },
+                      {
+                        id: 'delivery',
+                        label: deliveryEnabled ? 'توصيل' : 'توصيل (متوقف)',
+                      },
                     ] as const
-                  ).map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => setOrderType(opt.id)}
-                      className={`py-2.5 text-xs font-bold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                        orderType === opt.id
-                          ? 'bg-[#1C1917] text-white shadow-xs'
-                          : 'text-[#57534E] hover:text-[#1C1917]'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
+                  ).map((opt) => {
+                    const isDisabled = opt.id === 'delivery' && !deliveryEnabled;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        disabled={isDisabled}
+                        onClick={() => {
+                          if (!isDisabled) setOrderType(opt.id);
+                        }}
+                        className={`py-2.5 text-xs font-bold rounded-md transition-colors whitespace-nowrap ${
+                          isDisabled
+                            ? 'text-[#A8A29E] cursor-not-allowed opacity-70'
+                            : orderType === opt.id
+                              ? 'bg-[#1C1917] text-white shadow-xs cursor-pointer'
+                              : 'text-[#57534E] hover:text-[#1C1917] cursor-pointer'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
                 </div>
+                {!deliveryEnabled && (
+                  <p className="text-[11px] font-medium text-[#B45309]">
+                    خدمة التوصيل متوقفة حالياً من الإدارة، الطلب متاح داخل الصالة فقط.
+                  </p>
+                )}
               </div>
 
-              {/* Customer Sign-in / Identity Strip */}
+              {/* Mandatory Customer Sign-in / Identity Strip */}
               {customerUser ? (
-                <div className="flex items-center justify-between gap-2 px-3 py-2 bg-[#FAF6F0] border border-[#EAE1D6] rounded-lg text-xs text-[#231712]">
-                  <span className="flex items-center gap-1.5 font-medium truncate">
-                    <UserCheck className="w-3.5 h-3.5 text-[#15803D] shrink-0" aria-hidden="true" />
+                <div className="flex items-center justify-between gap-2 px-3 py-2.5 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-[#15803D]">
+                  <span className="flex items-center gap-1.5 font-semibold truncate">
+                    <UserCheck className="w-4 h-4 text-[#15803D] shrink-0" aria-hidden="true" />
                     <span className="truncate">
                       مسجّل باسم: {customerUser.displayName || customerUser.email}
                     </span>
                   </span>
                 </div>
               ) : (
-                onCustomerSignIn && (
-                  <button
-                    type="button"
-                    disabled={authLoading}
-                    onClick={() => void onCustomerSignIn()}
-                    className="w-full px-3 py-2 bg-[#FAF6F0] hover:bg-[#F3ECE2] border border-[#EAE1D6] rounded-lg text-xs font-semibold text-[#231712] flex items-center justify-between gap-2 transition-colors cursor-pointer"
-                  >
-                    <span className="flex items-center gap-1.5">
-                      <LogIn className="w-3.5 h-3.5 text-[#9A6B3B]" aria-hidden="true" />
-                      <span>تسجيل دخول الزبون عبر Google (اختياري)</span>
-                    </span>
-                    <span className="text-[11px] text-[#786557]">
-                      {authLoading ? 'جاري...' : 'دخول'}
-                    </span>
-                  </button>
-                )
+                <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl space-y-2.5">
+                  <p className="text-xs font-bold text-[#92400E] leading-relaxed">
+                    يجب تسجيل الدخول بحساب Google عند الطلب لحفظ بياناتك وسجل طلباتك ونقاط الولاء.
+                  </p>
+                  {onCustomerSignIn && (
+                    <button
+                      type="button"
+                      disabled={authLoading}
+                      onClick={() => void onCustomerSignIn()}
+                      className="w-full px-3.5 py-2.5 bg-[#1C1917] hover:bg-[#9A5B25] text-white rounded-lg text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <LogIn className="w-4 h-4" aria-hidden="true" />
+                      <span>
+                        {authLoading
+                          ? 'جاري تسجيل الدخول...'
+                          : 'تسجيل الدخول عبر Google للمتابعة'}
+                      </span>
+                    </button>
+                  )}
+                </div>
               )}
 
               {/* Customer Details */}
@@ -634,11 +673,18 @@ export function CartDrawer({
                   </div>
                 )}
                 {discountIqd > 0 && (
-                  <div className="flex items-center justify-between text-[#15803D] font-semibold">
-                    <span>خصم فعالية الولاء</span>
-                    <span className="font-mono-num">
-                      -{formatIqd(discountIqd, settings.currencyLabel)}
-                    </span>
+                  <div className="space-y-0.5">
+                    <div className="flex items-center justify-between text-[#15803D] font-semibold">
+                      <span>خصم فعالية الولاء</span>
+                      <span className="font-mono-num">
+                        -{formatIqd(discountIqd, settings.currencyLabel)}
+                      </span>
+                    </div>
+                    {orderType === 'delivery' && (
+                      <p className="text-[11px] text-[#78716C]">
+                        يُطبّق الخصم على قيمة الأصناف فقط ولا يشمل أجرة التوصيل.
+                      </p>
+                    )}
                   </div>
                 )}
                 <div className="flex items-center justify-between text-base font-bold text-[#1C1917] pt-2 border-t border-[#E7E5E4]">
@@ -656,18 +702,34 @@ export function CartDrawer({
                 </p>
               )}
 
-              <button
-                type="submit"
-                disabled={submitting || !settings.isOpen || belowMinimum}
-                className="w-full min-h-[48px] px-5 py-3 bg-[#1C1917] hover:bg-[#9A5B25] disabled:bg-[#D6D3D1] disabled:text-[#78716C] text-white text-sm font-bold rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <MessageCircle className="w-4 h-4" aria-hidden="true" />
-                <span>
-                  {submitting
-                    ? 'جاري تجهيز الطلب...'
-                    : 'تأكيد وإرسال الطلب عبر واتساب'}
-                </span>
-              </button>
+              {!customerUser && onCustomerSignIn ? (
+                <button
+                  type="button"
+                  disabled={authLoading}
+                  onClick={() => void onCustomerSignIn()}
+                  className="w-full min-h-[48px] px-5 py-3 bg-[#9A5B25] hover:bg-[#7C471B] text-white text-sm font-bold rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <LogIn className="w-4 h-4" aria-hidden="true" />
+                  <span>
+                    {authLoading
+                      ? 'جاري تسجيل الدخول...'
+                      : 'سجّل الدخول عبر Google لإتمام الطلب'}
+                  </span>
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={submitting || !settings.isOpen || belowMinimum || !customerUser}
+                  className="w-full min-h-[48px] px-5 py-3 bg-[#1C1917] hover:bg-[#9A5B25] disabled:bg-[#D6D3D1] disabled:text-[#78716C] text-white text-sm font-bold rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                  <span>
+                    {submitting
+                      ? 'جاري تجهيز الطلب...'
+                      : 'تأكيد وإرسال الطلب عبر واتساب'}
+                  </span>
+                </button>
+              )}
             </div>
           </form>
         )}

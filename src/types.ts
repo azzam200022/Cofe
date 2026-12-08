@@ -5,6 +5,7 @@ export interface CafeSettings {
   currencyLabel: string;
   deliveryFee: number;
   minOrderAmount: number;
+  deliveryEnabled?: boolean;
   isOpen: boolean;
   workingHours: string;
   address: string;

@@ -42,7 +42,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'cafeName', 'cafeSubtitle', 'whatsappNumber', 'currencyLabel',
-          'deliveryFee', 'minOrderAmount', 'isOpen', 'workingHours', 'address', 'announcement',
+          'deliveryFee', 'minOrderAmount', 'deliveryEnabled', 'isOpen', 'workingHours', 'address', 'announcement',
           'loyaltyEnabled', 'loyaltyOrdersRequired', 'loyaltyDiscountIqd', 'updatedAt'
         ]) &&
         data.cafeName is string && data.cafeName.size() >= 1 && data.cafeName.size() <= 100 &&
@@ -51,6 +51,7 @@ service cloud.firestore {
         data.currencyLabel is string && data.currencyLabel.size() >= 1 && data.currencyLabel.size() <= 20 &&
         (data.deliveryFee is int || data.deliveryFee is float) && data.deliveryFee >= 0 && data.deliveryFee <= 1000000 &&
         (data.minOrderAmount is int || data.minOrderAmount is float) && data.minOrderAmount >= 0 && data.minOrderAmount <= 1000000 &&
+        (!('deliveryEnabled' in data) || data.deliveryEnabled is bool) &&
         data.isOpen is bool &&
         data.workingHours is string && data.workingHours.size() <= 100 &&
         data.address is string && data.address.size() <= 160 &&
@@ -147,7 +148,7 @@ service cloud.firestore {
       allow update: if isAdmin() && isValidId(settingId) && settingId == 'cafe' && isValidCafeSettings(incoming()) &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'cafeName', 'cafeSubtitle', 'whatsappNumber', 'currencyLabel',
-          'deliveryFee', 'minOrderAmount', 'isOpen', 'workingHours', 'address', 'announcement',
+          'deliveryFee', 'minOrderAmount', 'deliveryEnabled', 'isOpen', 'workingHours', 'address', 'announcement',
           'loyaltyEnabled', 'loyaltyOrdersRequired', 'loyaltyDiscountIqd', 'updatedAt'
         ]);
       allow delete: if false;
@@ -186,7 +187,7 @@ service cloud.firestore {
     match /orders/{orderId} {
       allow get: if isValidId(orderId) && (isAdmin() || (isSignedIn() && existing().customerUid == request.auth.uid));
       allow list: if isAdmin() || (isSignedIn() && existing().customerUid == request.auth.uid);
-      allow create: if isValidId(orderId) && isValidOrder(incoming()) &&
+      allow create: if isSignedIn() && isValidId(orderId) && isValidOrder(incoming()) &&
         incoming().status == 'new' &&
         incoming().createdAt == request.time;
       allow update: if isAdmin() && isValidId(orderId) && isValidOrder(incoming()) &&
