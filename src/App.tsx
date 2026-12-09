@@ -1,17 +1,18 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import {
   Bike,
   Check,
   ChevronLeft,
   ClipboardList,
+  Clock,
   Coffee,
   Copy,
   Download,
   Gift,
-  Headphones,
   LogIn,
   LogOut,
+  MapPin,
   MessageCircle,
   Minus,
   Plus,
@@ -44,18 +45,22 @@ import { auth, googleProvider } from './firebase';
 import {
   checkIsAdminUser,
   fetchCustomerOrders,
+  fetchCustomerProfile,
   fetchPublicStorefront,
+  saveCustomerProfile,
 } from './services/menuService';
 import {
   CafeSettings,
   CartItem,
   Category,
+  CustomerProfile,
   CustomerSavedOrder,
   ItemSize,
   MenuItem,
   OrderRecord,
   OrderStatus,
 } from './types';
+import { evaluateStoreWorkingStatus } from './utils/workingHours';
 
 const CUSTOMER_ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
   new: 'جديد',
@@ -91,6 +96,16 @@ function StorefrontApp() {
   const [qrCopied, setQrCopied] = useState(false);
 
   const [customerUser, setCustomerUser] = useState<User | null>(null);
+  const [customerProfile, setCustomerProfile] = useState<CustomerProfile | null>(null);
+  const [profileForm, setProfileForm] = useState({
+    fullName: '',
+    phone: '',
+    deliveryAddress: '',
+  });
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileSavedMsg, setProfileSavedMsg] = useState<string | null>(null);
+  const [nowDate, setNowDate] = useState<Date>(() => new Date());
+
   const [isAdminAccount, setIsAdminAccount] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -99,6 +114,18 @@ function StorefrontApp() {
   const [remoteOrders, setRemoteOrders] = useState<OrderRecord[]>([]);
   const [myOrdersOpen, setMyOrdersOpen] = useState(false);
   const [loadingOrders, setLoadingOrders] = useState(false);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNowDate(new Date());
+    }, 60000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const storeStatus = useMemo(
+    () => evaluateStoreWorkingStatus(settings, nowDate),
+    [settings, nowDate]
+  );
 
   const loadCustomerRemoteOrders = useCallback(async (uid: string | undefined) => {
     if (!uid) {
@@ -118,10 +145,17 @@ function StorefrontApp() {
     const unsub = onAuthStateChanged(auth, async (currentUser) => {
       setCustomerUser(currentUser);
       if (currentUser) {
-        const [adminAccess] = await Promise.all([
+        const [adminAccess, , loadedProfile] = await Promise.all([
           checkIsAdminUser(currentUser.uid, currentUser.email),
           loadCustomerRemoteOrders(currentUser.uid),
+          fetchCustomerProfile(currentUser.uid),
         ]);
+        setCustomerProfile(loadedProfile);
+        setProfileForm({
+          fullName: loadedProfile?.fullName || currentUser.displayName || '',
+          phone: loadedProfile?.phone || '',
+          deliveryAddress: loadedProfile?.deliveryAddress || '',
+        });
         setIsAdminAccount(adminAccess);
         if (!adminAccess) {
           if (typeof window !== 'undefined') {
@@ -135,6 +169,8 @@ function StorefrontApp() {
           setViewMode('admin');
         }
       } else {
+        setCustomerProfile(null);
+        setProfileForm({ fullName: '', phone: '', deliveryAddress: '' });
         setIsAdminAccount(false);
         setRemoteOrders([]);
         if (typeof window !== 'undefined') {
@@ -217,6 +253,26 @@ function StorefrontApp() {
       setAccountModalOpen(false);
     } finally {
       setAuthLoading(false);
+    }
+  }
+
+  async function handleSaveAccountProfile(e: FormEvent) {
+    e.preventDefault();
+    if (!customerUser?.uid) return;
+    setSavingProfile(true);
+    setProfileSavedMsg(null);
+    try {
+      const saved = await saveCustomerProfile({
+        uid: customerUser.uid,
+        fullName: profileForm.fullName || customerUser.displayName || '',
+        phone: profileForm.phone,
+        deliveryAddress: profileForm.deliveryAddress,
+      });
+      setCustomerProfile(saved);
+      setProfileSavedMsg('تم حفظ بياناتك وعنوان التوصيل بنجاح.');
+      setTimeout(() => setProfileSavedMsg(null), 3500);
+    } finally {
+      setSavingProfile(false);
     }
   }
 
@@ -485,6 +541,12 @@ function StorefrontApp() {
   }
 
   const activeCategories = categories.filter((c) => c.isActive);
+  const cleanWhatsappDigits = settings.whatsappNumber.replace(/\D/g, '');
+  const whatsappContactUrl = cleanWhatsappDigits
+    ? `https://wa.me/${cleanWhatsappDigits}?text=${encodeURIComponent(
+        `مرحباً، أود التواصل معكم بخصوص منيو ${settings.cafeName}`
+      )}`
+    : '#menu';
 
   return (
     <div className="min-h-screen bg-[#F6F1EA] text-[#231712] flex flex-col">
@@ -657,6 +719,15 @@ function StorefrontApp() {
                     <QrCode className="w-4 h-4 text-[#D6BE9B]" aria-hidden="true" />
                     <span>باركود المنيو</span>
                   </button>
+                  <a
+                    href={whatsappContactUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="min-h-[46px] px-5 py-2.5 bg-[#15803D] hover:bg-[#166534] text-white text-sm font-bold rounded-full shadow-md transition-all inline-flex items-center gap-2 whitespace-nowrap"
+                  >
+                    <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                    <span>مراسلة عبر واتساب</span>
+                  </a>
                 </div>
               </div>
 
@@ -697,14 +768,46 @@ function StorefrontApp() {
                   صالة وتوصيل
                 </span>
               </div>
-              <div className="flex flex-col items-center gap-1.5 px-1">
-                <Headphones className="w-5 h-5 text-[#231712] stroke-[1.75]" aria-hidden="true" />
+              <a
+                href={whatsappContactUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex flex-col items-center gap-1.5 px-1 hover:text-[#15803D] transition-colors"
+              >
+                <MessageCircle className="w-5 h-5 text-[#15803D] stroke-[1.75]" aria-hidden="true" />
                 <span className="text-[11px] sm:text-xs font-bold text-[#231712] whitespace-nowrap">
                   طلب واتساب
                 </span>
-              </div>
+              </a>
             </div>
           </div>
+
+          {/* Working Hours & Live Open/Closed Strip */}
+          <div className="mt-3 mx-2 sm:mx-6 px-4 py-2.5 rounded-xl bg-[#FAF6F0] border border-[#EAE1D6] flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 text-[#5C493E] min-w-0">
+              <Clock className="w-4 h-4 text-[#9A6B3B] shrink-0" aria-hidden="true" />
+              <span className="truncate">{storeStatus.scheduleLabel}</span>
+            </div>
+            <span
+              className={`font-bold whitespace-nowrap ${
+                storeStatus.isAcceptingOrders ? 'text-[#15803D]' : 'text-[#B45309]'
+              }`}
+            >
+              {storeStatus.statusLabel}
+            </span>
+          </div>
+
+          {!storeStatus.isAcceptingOrders && (
+            <div className="mt-2.5 mx-2 sm:mx-6 px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-[#92400E] text-center">
+              {storeStatus.closedMessage}
+            </div>
+          )}
+
+          {settings.announcement?.trim() && (
+            <div className="mt-2.5 mx-2 sm:mx-6 px-4 py-2.5 rounded-xl bg-white border border-[#EAE1D6] text-xs font-medium text-[#5C493E] text-center">
+              {settings.announcement.trim()}
+            </div>
+          )}
         </div>
       </section>
 
@@ -834,7 +937,7 @@ function StorefrontApp() {
                   const rank = index + 1;
                   const cartKey = `${item.id}__medium`;
                   const inCart = cartItems.find((c) => c.cartKey === cartKey);
-                  const canOrder = item.isAvailable && settings.isOpen;
+                  const canOrder = item.isAvailable && storeStatus.isAcceptingOrders;
 
                   return (
                     <article
@@ -876,7 +979,7 @@ function StorefrontApp() {
                         <div className="shrink-0">
                           {!canOrder ? (
                             <span className="text-[11px] text-[#8C7A6B]">
-                              غير متوفر
+                              {!item.isAvailable ? 'غير متوفر' : 'مغلق حالياً'}
                             </span>
                           ) : inCart ? (
                             <div className="flex items-center gap-1 bg-[#231712] text-white rounded-full p-0.5">
@@ -950,6 +1053,17 @@ function StorefrontApp() {
                   </span>
                 )}
               </button>
+
+              <a
+                href={whatsappContactUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="مراسلة عبر واتساب"
+                title="مراسلة عبر واتساب"
+                className="flex w-9 h-9 rounded-full bg-[#15803D] hover:bg-[#166534] text-white items-center justify-center transition-colors"
+              >
+                <MessageCircle className="w-4 h-4" aria-hidden="true" />
+              </a>
 
               <button
                 type="button"
@@ -1039,7 +1153,7 @@ function StorefrontApp() {
                         cartItems={cartItems}
                         onAddToCart={handleAddToCart}
                         onUpdateQuantity={handleUpdateQuantity}
-                        cafeIsOpen={settings.isOpen}
+                        cafeIsOpen={storeStatus.isAcceptingOrders}
                       />
                     ))}
                   </div>
@@ -1059,7 +1173,7 @@ function StorefrontApp() {
                   cartItems={cartItems}
                   onAddToCart={handleAddToCart}
                   onUpdateQuantity={handleUpdateQuantity}
-                  cafeIsOpen={settings.isOpen}
+                  cafeIsOpen={storeStatus.isAcceptingOrders}
                 />
               ))}
             </div>
@@ -1094,13 +1208,13 @@ function StorefrontApp() {
               </svg>
               <div className="pt-2 flex flex-wrap items-center gap-3">
                 <a
-                  href={`https://wa.me/${settings.whatsappNumber.replace(/\D/g, '')}`}
+                  href={whatsappContactUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 px-5 py-2 bg-[#D6BE9B] hover:bg-[#E3CEAE] text-[#1D130E] text-xs font-bold rounded-full transition-colors"
+                  className="inline-flex items-center gap-2 px-5 py-2 bg-[#15803D] hover:bg-[#166534] text-white text-xs font-bold rounded-full transition-colors"
                 >
                   <MessageCircle className="w-4 h-4" aria-hidden="true" />
-                  <span>تواصل عبر واتساب</span>
+                  <span>مراسلة عبر واتساب</span>
                 </a>
                 <button
                   type="button"
@@ -1133,9 +1247,9 @@ function StorefrontApp() {
       <footer className="border-t border-[#E2D6C8] bg-[#FAF6F0]">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#6B5A4E]">
           <div>
-            © {new Date().getFullYear()} {settings.cafeName} · {settings.address}
+            © {new Date().getFullYear()} {settings.cafeName} · {settings.address} · {storeStatus.scheduleLabel}
           </div>
-          <div className="flex items-center gap-5">
+          <div className="flex items-center flex-wrap gap-5">
             <a href="#menu" className="hover:text-[#231712]">
               القائمة
             </a>
@@ -1158,6 +1272,15 @@ function StorefrontApp() {
             >
               باركود المنيو
             </button>
+            <a
+              href={whatsappContactUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[#15803D] font-semibold hover:underline inline-flex items-center gap-1"
+            >
+              <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>مراسلة عبر واتساب</span>
+            </a>
           </div>
         </div>
       </footer>
@@ -1168,7 +1291,18 @@ function StorefrontApp() {
         onClose={() => setCartOpen(false)}
         cartItems={cartItems}
         settings={settings}
+        isAcceptingOrders={storeStatus.isAcceptingOrders}
+        closedMessage={storeStatus.closedMessage}
         customerUser={customerUser}
+        customerProfile={customerProfile}
+        onProfileSaved={(saved) => {
+          setCustomerProfile(saved);
+          setProfileForm({
+            fullName: saved.fullName,
+            phone: saved.phone,
+            deliveryAddress: saved.deliveryAddress,
+          });
+        }}
         loyaltyProgressCount={loyaltyProgressCount}
         onCustomerSignIn={handleCustomerSignIn}
         authLoading={authLoading}
@@ -1323,44 +1457,62 @@ function StorefrontApp() {
                   </button>
                 )}
 
-                {savedOrders.length > 0 && (
-                  <div className="space-y-2">
-                    <div className="text-xs font-bold text-[#5C493E]">
-                      طلباتي الأخيرة
-                    </div>
-                    <div className="max-h-48 overflow-y-auto space-y-2">
-                      {savedOrders.map((ord) => (
-                        <div
-                          key={ord.orderNumber}
-                          className="p-3 bg-white border border-[#EAE1D6] rounded-xl flex items-center justify-between gap-3 text-xs"
-                        >
-                          <div className="min-w-0 space-y-0.5">
-                            <div className="font-mono-num font-bold text-[#231712]">
-                              #{ord.orderNumber}
-                            </div>
-                            <div className="text-[#6B5A4E] truncate">
-                              {ord.orderType === 'dine_in' ? 'صالة' : 'توصيل'} ·{' '}
-                              {ord.addressOrTable || 'المقهى'}
-                            </div>
-                          </div>
-                          <div className="text-left shrink-0 space-y-1">
-                            <div className="font-mono-num font-bold text-[#9A6B3B]">
-                              {formatIqd(ord.totalIqd, settings.currencyLabel)}
-                            </div>
-                            <a
-                              href={ord.whatsappUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-block text-[11px] font-semibold text-[#15803D] hover:underline"
-                            >
-                              واتساب
-                            </a>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
+                {/* Saved Customer Address & Contact Form */}
+                <form
+                  onSubmit={handleSaveAccountProfile}
+                  className="p-3.5 bg-white border border-[#EAE1D6] rounded-xl space-y-2.5"
+                >
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-[#231712]">
+                    <MapPin className="w-3.5 h-3.5 text-[#9A6B3B]" aria-hidden="true" />
+                    <span>عنوان التوصيل والهاتف المحفوظ</span>
                   </div>
-                )}
+                  <input
+                    type="text"
+                    maxLength={80}
+                    value={profileForm.fullName}
+                    onChange={(e) =>
+                      setProfileForm({ ...profileForm, fullName: e.target.value })
+                    }
+                    placeholder="الاسم الكامل"
+                    className="w-full px-3 py-2 text-xs bg-[#FAF6F0] border border-[#EAE1D6] rounded-lg focus:outline-none focus:border-[#9A6B3B]"
+                  />
+                  <input
+                    type="tel"
+                    dir="ltr"
+                    maxLength={25}
+                    value={profileForm.phone}
+                    onChange={(e) =>
+                      setProfileForm({ ...profileForm, phone: e.target.value })
+                    }
+                    placeholder="رقم الهاتف (0770...)"
+                    className="w-full px-3 py-2 text-xs text-right bg-[#FAF6F0] border border-[#EAE1D6] rounded-lg focus:outline-none focus:border-[#9A6B3B]"
+                  />
+                  <input
+                    type="text"
+                    maxLength={200}
+                    value={profileForm.deliveryAddress}
+                    onChange={(e) =>
+                      setProfileForm({
+                        ...profileForm,
+                        deliveryAddress: e.target.value,
+                      })
+                    }
+                    placeholder="عنوان التوصيل وأقرب نقطة دالة"
+                    className="w-full px-3 py-2 text-xs bg-[#FAF6F0] border border-[#EAE1D6] rounded-lg focus:outline-none focus:border-[#9A6B3B]"
+                  />
+                  {profileSavedMsg && (
+                    <p className="text-[11px] font-semibold text-[#15803D]">
+                      {profileSavedMsg}
+                    </p>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={savingProfile}
+                    className="w-full py-2 bg-[#FAF6F0] hover:bg-[#EAE1D6] border border-[#E2D6C8] text-[#231712] text-xs font-bold rounded-lg transition-colors cursor-pointer"
+                  >
+                    {savingProfile ? 'جاري الحفظ...' : 'حفظ بيانات التوصيل'}
+                  </button>
+                </form>
 
                 <button
                   type="button"

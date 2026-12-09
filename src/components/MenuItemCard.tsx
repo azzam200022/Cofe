@@ -78,9 +78,13 @@ export function MenuItemCard({
 
           {/* Circular Dark Espresso '+' Action */}
           <div className="shrink-0 pt-0.5">
-            {!canOrder ? (
+            {!item.isAvailable ? (
               <span className="text-[11px] font-medium text-[#8C7A6B]">
                 غير متوفر
+              </span>
+            ) : !cafeIsOpen ? (
+              <span className="text-[11px] font-medium text-[#9A5B25]">
+                مغلق حالياً
               </span>
             ) : inCart ? (
               <div className="flex items-center gap-1 bg-[#231712] text-white rounded-full p-0.5">

@@ -7,6 +7,9 @@ export interface CafeSettings {
   minOrderAmount: number;
   deliveryEnabled?: boolean;
   isOpen: boolean;
+  autoWorkingHours?: boolean;
+  openTime?: string;
+  closeTime?: string;
   workingHours: string;
   address: string;
   announcement?: string;
@@ -96,6 +99,14 @@ export interface CustomerSavedOrder {
   status?: OrderStatus;
   createdAtIso: string;
   whatsappUrl: string;
+}
+
+export interface CustomerProfile {
+  uid: string;
+  fullName: string;
+  phone: string;
+  deliveryAddress: string;
+  updatedAt?: unknown;
 }
 
 export const FIELD_LIMITS = {

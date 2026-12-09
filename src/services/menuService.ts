@@ -24,6 +24,7 @@ import {
   AdminUserRecord,
   CafeSettings,
   Category,
+  CustomerProfile,
   FIELD_LIMITS,
   MenuItem,
   OrderRecord,
@@ -279,6 +280,13 @@ export async function fetchAdminData(): Promise<{
   return { settings, categories, items, orders, admins };
 }
 
+const TIME_24H_REGEX = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+
+function normalizeTime24(val: string | undefined, fallback: string): string {
+  const cleaned = (val ?? '').trim();
+  return TIME_24H_REGEX.test(cleaned) ? cleaned : fallback;
+}
+
 export async function saveCafeSettings(
   settings: CafeSettings
 ): Promise<{ loyaltyRequiresRulesUpdate?: boolean }> {
@@ -304,6 +312,9 @@ export async function saveCafeSettings(
   const fullPayload = {
     ...legacyPayload,
     deliveryEnabled: settings.deliveryEnabled !== false,
+    autoWorkingHours: Boolean(settings.autoWorkingHours),
+    openTime: normalizeTime24(settings.openTime, '08:00'),
+    closeTime: normalizeTime24(settings.closeTime, '00:00'),
     loyaltyEnabled: Boolean(settings.loyaltyEnabled),
     loyaltyOrdersRequired: clampNumber(settings.loyaltyOrdersRequired ?? 5, 1, 50),
     loyaltyDiscountIqd: clampNumber(settings.loyaltyDiscountIqd ?? 0, 0, 1000000),
@@ -460,6 +471,9 @@ export async function importDefaultMenuBatch(): Promise<void> {
           ? {
               ...baseSettings,
               deliveryEnabled: DEFAULT_SETTINGS.deliveryEnabled !== false,
+              autoWorkingHours: Boolean(DEFAULT_SETTINGS.autoWorkingHours),
+              openTime: DEFAULT_SETTINGS.openTime ?? '08:00',
+              closeTime: DEFAULT_SETTINGS.closeTime ?? '00:00',
               loyaltyEnabled: DEFAULT_SETTINGS.loyaltyEnabled,
               loyaltyOrdersRequired: DEFAULT_SETTINGS.loyaltyOrdersRequired,
               loyaltyDiscountIqd: DEFAULT_SETTINGS.loyaltyDiscountIqd,
@@ -625,6 +639,107 @@ export async function fetchCustomerOrders(uid: string): Promise<OrderRecord[]> {
   } catch {
     return [];
   }
+}
+
+const CUSTOMER_PROFILE_STORAGE_PREFIX = 'bin_saleem_customer_profile_';
+
+function readLocalCustomerProfile(uid: string): CustomerProfile | null {
+  if (typeof window === 'undefined' || !uid) return null;
+  try {
+    const raw = window.localStorage.getItem(`${CUSTOMER_PROFILE_STORAGE_PREFIX}${uid}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CustomerProfile>;
+    return {
+      uid,
+      fullName: clampString(parsed.fullName, FIELD_LIMITS.customerNameMax),
+      phone: clampString(parsed.phone, FIELD_LIMITS.customerPhoneMax),
+      deliveryAddress: clampString(parsed.deliveryAddress, FIELD_LIMITS.addressOrTableMax),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalCustomerProfile(profile: CustomerProfile): void {
+  if (typeof window === 'undefined' || !profile.uid) return;
+  try {
+    window.localStorage.setItem(
+      `${CUSTOMER_PROFILE_STORAGE_PREFIX}${profile.uid}`,
+      JSON.stringify({
+        uid: profile.uid,
+        fullName: profile.fullName,
+        phone: profile.phone,
+        deliveryAddress: profile.deliveryAddress,
+      })
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export async function fetchCustomerProfile(uid: string): Promise<CustomerProfile | null> {
+  if (!uid) return null;
+  const localFallback = readLocalCustomerProfile(uid);
+  try {
+    const snap = await getDoc(doc(db, 'customerProfiles', uid));
+    if (snap.exists()) {
+      const data = snap.data() as Partial<CustomerProfile>;
+      const remote: CustomerProfile = {
+        uid,
+        fullName: clampString(data.fullName, FIELD_LIMITS.customerNameMax),
+        phone: clampString(data.phone, FIELD_LIMITS.customerPhoneMax),
+        deliveryAddress: clampString(data.deliveryAddress, FIELD_LIMITS.addressOrTableMax),
+      };
+      writeLocalCustomerProfile(remote);
+      return remote;
+    }
+  } catch {
+    // Fallback cleanly to local profile if live rules haven't added customerProfiles yet
+  }
+  return localFallback;
+}
+
+export async function saveCustomerProfile(input: {
+  uid: string;
+  fullName: string;
+  phone: string;
+  deliveryAddress: string;
+}): Promise<CustomerProfile> {
+  const safeUid = sanitizeId(input.uid, 'uid');
+  const cleaned: CustomerProfile = {
+    uid: safeUid,
+    fullName: clampString(input.fullName, FIELD_LIMITS.customerNameMax),
+    phone: clampString(input.phone, FIELD_LIMITS.customerPhoneMax),
+    deliveryAddress: clampString(input.deliveryAddress, FIELD_LIMITS.addressOrTableMax),
+  };
+
+  writeLocalCustomerProfile(cleaned);
+
+  try {
+    const profileRef = doc(db, 'customerProfiles', safeUid);
+    const snap = await getDoc(profileRef);
+    if (snap.exists()) {
+      await updateDoc(profileRef, {
+        fullName: cleaned.fullName,
+        phone: cleaned.phone,
+        deliveryAddress: cleaned.deliveryAddress,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(profileRef, {
+        uid: safeUid,
+        fullName: cleaned.fullName,
+        phone: cleaned.phone,
+        deliveryAddress: cleaned.deliveryAddress,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch {
+    // Saved locally even if live Firestore rules haven't been published yet
+  }
+
+  return cleaned;
 }
 
 export async function updateOrderStatus(orderId: string, status: OrderStatus): Promise<void> {

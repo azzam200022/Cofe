@@ -2,6 +2,7 @@ import { ChangeEvent, FormEvent, useCallback, useEffect, useState } from 'react'
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import {
   ArrowRight,
+  Clock,
   Coffee,
   Database,
   Edit3,
@@ -49,6 +50,11 @@ import {
   OrderRecord,
   OrderStatus,
 } from '../types';
+import {
+  evaluateStoreWorkingStatus,
+  formatWorkingHoursLabel,
+  getBaghdadClockLabel,
+} from '../utils/workingHours';
 
 interface AdminDashboardProps {
   onBackToMenu: () => void;
@@ -1259,20 +1265,6 @@ export function AdminDashboard({
               <div className="grid sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-[#57534E] mb-1">
-                    ساعات العمل
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={100}
-                    value={settings.workingHours}
-                    onChange={(e) =>
-                      setSettings({ ...settings, workingHours: e.target.value })
-                    }
-                    className="w-full px-3.5 py-2.5 text-sm bg-[#FAF9F7] border border-[#E7E5E4] rounded-lg"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#57534E] mb-1">
                     عنوان الفرع
                   </label>
                   <input
@@ -1285,21 +1277,128 @@ export function AdminDashboard({
                     className="w-full px-3.5 py-2.5 text-sm bg-[#FAF9F7] border border-[#E7E5E4] rounded-lg"
                   />
                 </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#57534E] mb-1">
+                    ملاحظة أو إعلان علوي (اختياري)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={160}
+                    value={settings.announcement ?? ''}
+                    onChange={(e) =>
+                      setSettings({ ...settings, announcement: e.target.value })
+                    }
+                    className="w-full px-3.5 py-2.5 text-sm bg-[#FAF9F7] border border-[#E7E5E4] rounded-lg"
+                  />
+                </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-[#57534E] mb-1">
-                  ملاحظة أو إعلان علوي (اختياري)
-                </label>
-                <input
-                  type="text"
-                  maxLength={160}
-                  value={settings.announcement ?? ''}
-                  onChange={(e) =>
-                    setSettings({ ...settings, announcement: e.target.value })
-                  }
-                  className="w-full px-3.5 py-2.5 text-sm bg-[#FAF9F7] border border-[#E7E5E4] rounded-lg"
-                />
+              {/* Automatic Working Hours Schedule */}
+              <div className="p-4 bg-[#FAF9F7] border border-[#E7E5E4] rounded-xl space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#1C1917] flex items-center gap-2">
+                      <Clock className="w-4 h-4 text-[#9A5B25]" aria-hidden="true" />
+                      <span>أوقات العمل والفتح والإغلاق التلقائي</span>
+                    </h3>
+                    <p className="text-xs text-[#78716C] mt-0.5">
+                      حدد وقت الفتح والإغلاق يومياً ليتم فتح وإغلاق استقبال الطلبات تلقائياً بتوقيت العراق.
+                    </p>
+                  </div>
+                  <label className="flex items-center gap-2 text-xs font-bold text-[#1C1917] cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(settings.autoWorkingHours)}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          autoWorkingHours: e.target.checked,
+                          openTime: settings.openTime || '08:00',
+                          closeTime: settings.closeTime || '00:00',
+                        })
+                      }
+                      className="w-4 h-4 accent-[#9A5B25]"
+                    />
+                    <span>فتح وإغلاق تلقائي</span>
+                  </label>
+                </div>
+
+                {settings.autoWorkingHours && (
+                  <div className="grid sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#57534E] mb-1">
+                        وقت الفتح يومياً
+                      </label>
+                      <input
+                        type="time"
+                        value={settings.openTime || '08:00'}
+                        onChange={(e) => {
+                          const nextOpen = e.target.value;
+                          const nextClose = settings.closeTime || '00:00';
+                          setSettings({
+                            ...settings,
+                            openTime: nextOpen,
+                            workingHours: formatWorkingHoursLabel(nextOpen, nextClose),
+                          });
+                        }}
+                        className="w-full px-3.5 py-2.5 text-sm font-mono-num bg-white border border-[#E7E5E4] rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#57534E] mb-1">
+                        وقت الإغلاق يومياً
+                      </label>
+                      <input
+                        type="time"
+                        value={settings.closeTime || '00:00'}
+                        onChange={(e) => {
+                          const nextClose = e.target.value;
+                          const nextOpen = settings.openTime || '08:00';
+                          setSettings({
+                            ...settings,
+                            closeTime: nextClose,
+                            workingHours: formatWorkingHoursLabel(nextOpen, nextClose),
+                          });
+                        }}
+                        className="w-full px-3.5 py-2.5 text-sm font-mono-num bg-white border border-[#E7E5E4] rounded-lg"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#57534E] mb-1">
+                    نص أوقات العمل المعروض للزبائن
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={100}
+                    value={settings.workingHours}
+                    onChange={(e) =>
+                      setSettings({ ...settings, workingHours: e.target.value })
+                    }
+                    className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#E7E5E4] rounded-lg"
+                  />
+                </div>
+
+                {(() => {
+                  const preview = evaluateStoreWorkingStatus(settings);
+                  return (
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-1 border-t border-[#E7E5E4]">
+                      <span className="text-[#57534E]">
+                        الوقت الحالي (بغداد):{' '}
+                        <strong className="text-[#1C1917]">{getBaghdadClockLabel()}</strong>
+                      </span>
+                      <span
+                        className={`font-bold ${
+                          preview.isAcceptingOrders ? 'text-[#15803D]' : 'text-[#B45309]'
+                        }`}
+                      >
+                        الحالة الفعلية الآن: {preview.statusLabel}
+                      </span>
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Loyalty Discount Promotion Settings */}

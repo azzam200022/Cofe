@@ -42,7 +42,9 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'cafeName', 'cafeSubtitle', 'whatsappNumber', 'currencyLabel',
-          'deliveryFee', 'minOrderAmount', 'deliveryEnabled', 'isOpen', 'workingHours', 'address', 'announcement',
+          'deliveryFee', 'minOrderAmount', 'deliveryEnabled', 'isOpen',
+          'autoWorkingHours', 'openTime', 'closeTime',
+          'workingHours', 'address', 'announcement',
           'loyaltyEnabled', 'loyaltyOrdersRequired', 'loyaltyDiscountIqd', 'updatedAt'
         ]) &&
         data.cafeName is string && data.cafeName.size() >= 1 && data.cafeName.size() <= 100 &&
@@ -53,6 +55,9 @@ service cloud.firestore {
         (data.minOrderAmount is int || data.minOrderAmount is float) && data.minOrderAmount >= 0 && data.minOrderAmount <= 1000000 &&
         (!('deliveryEnabled' in data) || data.deliveryEnabled is bool) &&
         data.isOpen is bool &&
+        (!('autoWorkingHours' in data) || data.autoWorkingHours is bool) &&
+        (!('openTime' in data) || (data.openTime is string && data.openTime.size() <= 5 && data.openTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'))) &&
+        (!('closeTime' in data) || (data.closeTime is string && data.closeTime.size() <= 5 && data.closeTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'))) &&
         data.workingHours is string && data.workingHours.size() <= 100 &&
         data.address is string && data.address.size() <= 160 &&
         (!('announcement' in data) || (data.announcement is string && data.announcement.size() <= 160)) &&
@@ -138,6 +143,17 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidCustomerProfile(data) {
+      return data.keys().hasAll(['uid', 'fullName', 'phone', 'deliveryAddress', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'fullName', 'phone', 'deliveryAddress', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) && data.uid == request.auth.uid &&
+        data.fullName is string && data.fullName.size() <= 80 &&
+        data.phone is string && data.phone.size() <= 25 &&
+        data.deliveryAddress is string && data.deliveryAddress.size() <= 200 &&
+        (!('createdAt' in data) || data.createdAt is timestamp) &&
+        data.updatedAt == request.time;
+    }
+
     // --- Collection Rules ---
 
     // Storefront settings (/settings/cafe)
@@ -148,7 +164,9 @@ service cloud.firestore {
       allow update: if isAdmin() && isValidId(settingId) && settingId == 'cafe' && isValidCafeSettings(incoming()) &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'cafeName', 'cafeSubtitle', 'whatsappNumber', 'currencyLabel',
-          'deliveryFee', 'minOrderAmount', 'deliveryEnabled', 'isOpen', 'workingHours', 'address', 'announcement',
+          'deliveryFee', 'minOrderAmount', 'deliveryEnabled', 'isOpen',
+          'autoWorkingHours', 'openTime', 'closeTime',
+          'workingHours', 'address', 'announcement',
           'loyaltyEnabled', 'loyaltyOrdersRequired', 'loyaltyDiscountIqd', 'updatedAt'
         ]);
       allow delete: if false;
@@ -196,6 +214,21 @@ service cloud.firestore {
         (!('customerUid' in existing()) || incoming().customerUid == existing().customerUid) &&
         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(orderId);
+    }
+
+    // Customer Profiles (PII protected: owner or admin only)
+    match /customerProfiles/{profileId} {
+      allow get: if isValidId(profileId) && (isAdmin() || (isSignedIn() && request.auth.uid == profileId));
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(profileId) && request.auth.uid == profileId &&
+        isValidCustomerProfile(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update: if isSignedIn() && isValidId(profileId) && request.auth.uid == profileId &&
+        isValidCustomerProfile(incoming()) &&
+        (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt) &&
+        incoming().uid == existing().uid &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'deliveryAddress', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(profileId);
     }
 
     // Admin Users

@@ -2,8 +2,10 @@ import { FormEvent, useEffect, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
   Check,
+  Clock,
   Copy,
   LogIn,
+  MapPin,
   MessageCircle,
   Minus,
   Plus,
@@ -13,15 +15,25 @@ import {
   X,
 } from 'lucide-react';
 import { formatIqd } from '../data/defaultMenu';
-import { submitOrderRecord } from '../services/menuService';
-import { CafeSettings, CartItem, CustomerSavedOrder, OrderType } from '../types';
+import { saveCustomerProfile, submitOrderRecord } from '../services/menuService';
+import {
+  CafeSettings,
+  CartItem,
+  CustomerProfile,
+  CustomerSavedOrder,
+  OrderType,
+} from '../types';
 
 interface CartDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   cartItems: CartItem[];
   settings: CafeSettings;
+  isAcceptingOrders?: boolean;
+  closedMessage?: string;
   customerUser?: User | null;
+  customerProfile?: CustomerProfile | null;
+  onProfileSaved?: (profile: CustomerProfile) => void;
   loyaltyProgressCount?: number;
   onCustomerSignIn?: () => Promise<void>;
   authLoading?: boolean;
@@ -43,7 +55,11 @@ export function CartDrawer({
   onClose,
   cartItems,
   settings,
+  isAcceptingOrders,
+  closedMessage,
   customerUser,
+  customerProfile,
+  onProfileSaved,
   loyaltyProgressCount = 0,
   onCustomerSignIn,
   authLoading = false,
@@ -53,11 +69,16 @@ export function CartDrawer({
   onClearCart,
 }: CartDrawerProps) {
   const [customerName, setCustomerName] = useState(
-    () => customerUser?.displayName?.trim() ?? ''
+    () => customerProfile?.fullName || customerUser?.displayName?.trim() || ''
   );
-  const [customerPhone, setCustomerPhone] = useState('');
+  const [customerPhone, setCustomerPhone] = useState(
+    () => customerProfile?.phone || ''
+  );
   const [orderType, setOrderType] = useState<OrderType>('dine_in');
-  const [addressOrTable, setAddressOrTable] = useState('');
+  const [deliveryAddress, setDeliveryAddress] = useState(
+    () => customerProfile?.deliveryAddress || ''
+  );
+  const [tableNumber, setTableNumber] = useState('');
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -65,12 +86,31 @@ export function CartDrawer({
   const [copied, setCopied] = useState(false);
 
   const deliveryEnabled = settings.deliveryEnabled !== false;
+  const storeOpen = isAcceptingOrders ?? settings.isOpen;
+  const effectiveClosedMsg =
+    closedMessage || 'المقهى مغلق حالياً ولا يستقبل طلبات جديدة.';
 
   useEffect(() => {
-    if (customerUser?.displayName && !customerName.trim()) {
-      setCustomerName(customerUser.displayName.trim());
+    const preferredName =
+      customerProfile?.fullName?.trim() || customerUser?.displayName?.trim() || '';
+    if (preferredName && !customerName.trim()) {
+      setCustomerName(preferredName);
     }
-  }, [customerUser?.displayName, customerName]);
+    if (customerProfile?.phone?.trim() && !customerPhone.trim()) {
+      setCustomerPhone(customerProfile.phone.trim());
+    }
+    if (customerProfile?.deliveryAddress?.trim() && !deliveryAddress.trim()) {
+      setDeliveryAddress(customerProfile.deliveryAddress.trim());
+    }
+  }, [
+    customerUser?.displayName,
+    customerProfile?.fullName,
+    customerProfile?.phone,
+    customerProfile?.deliveryAddress,
+    customerName,
+    customerPhone,
+    deliveryAddress,
+  ]);
 
   useEffect(() => {
     if (!deliveryEnabled && orderType === 'delivery') {
@@ -122,8 +162,8 @@ export function CartDrawer({
       setErrorMsg('يرجى تسجيل الدخول بحساب Google أولاً لحفظ بياناتك وإتمام الطلب.');
       return;
     }
-    if (!settings.isOpen) {
-      setErrorMsg('المقهى مغلق حالياً ولا يستقبل طلبات جديدة.');
+    if (!storeOpen) {
+      setErrorMsg(effectiveClosedMsg);
       return;
     }
     if (orderType === 'delivery' && !deliveryEnabled) {
@@ -138,11 +178,11 @@ export function CartDrawer({
       setErrorMsg('يرجى إدخال رقم هاتف صحيح للتواصل مع التوصيل.');
       return;
     }
-    if (orderType === 'delivery' && !addressOrTable.trim()) {
+    if (orderType === 'delivery' && !deliveryAddress.trim()) {
       setErrorMsg('يرجى كتابة عنوان التوصيل أو أقرب نقطة دالة.');
       return;
     }
-    if (orderType === 'dine_in' && !addressOrTable.trim()) {
+    if (orderType === 'dine_in' && !tableNumber.trim()) {
       setErrorMsg('يرجى إدخال رقم الطاولة.');
       return;
     }
@@ -177,11 +217,18 @@ export function CartDrawer({
 
     const itemsSummary = itemsLines.join('\n').slice(0, 1450);
 
+    const activeAddressOrTable =
+      orderType === 'delivery'
+        ? deliveryAddress.trim()
+        : orderType === 'dine_in'
+          ? tableNumber.trim()
+          : 'استلام من الفرع';
+
     const locationLabel =
       orderType === 'delivery'
-        ? `العنوان: ${addressOrTable.trim()}`
+        ? `العنوان: ${activeAddressOrTable}`
         : orderType === 'dine_in'
-          ? `رقم الطاولة: ${addressOrTable.trim()}`
+          ? `رقم الطاولة: ${activeAddressOrTable}`
           : 'استلام مباشر من الفرع';
 
     const messageParts = [
@@ -227,10 +274,7 @@ export function CartDrawer({
         customerName: customerName.trim(),
         customerPhone: orderType === 'delivery' ? customerPhone.trim() : '',
         orderType,
-        addressOrTable:
-          orderType === 'pickup' && !addressOrTable.trim()
-            ? 'استلام من الفرع'
-            : addressOrTable.trim(),
+        addressOrTable: activeAddressOrTable,
         notes: notes.trim(),
         itemsSummary,
         itemsCount,
@@ -240,10 +284,29 @@ export function CartDrawer({
         totalIqd,
       });
 
-      const savedAddressOrTable =
-        orderType === 'pickup' && !addressOrTable.trim()
-          ? 'استلام من الفرع'
-          : addressOrTable.trim();
+      if (customerUser?.uid) {
+        const nextFullName = customerName.trim() || customerProfile?.fullName || '';
+        const nextPhone =
+          orderType === 'delivery' && customerPhone.trim()
+            ? customerPhone.trim()
+            : customerProfile?.phone || '';
+        const nextAddress =
+          orderType === 'delivery' && deliveryAddress.trim()
+            ? deliveryAddress.trim()
+            : customerProfile?.deliveryAddress || '';
+
+        try {
+          const saved = await saveCustomerProfile({
+            uid: customerUser.uid,
+            fullName: nextFullName,
+            phone: nextPhone,
+            deliveryAddress: nextAddress,
+          });
+          onProfileSaved?.(saved);
+        } catch {
+          // Profile saving should never block confirmed checkout
+        }
+      }
 
       setReceipt({
         orderNumber,
@@ -256,7 +319,7 @@ export function CartDrawer({
         totalIqd,
         discountIqd,
         orderType,
-        addressOrTable: savedAddressOrTable,
+        addressOrTable: activeAddressOrTable,
         itemsSummary,
         itemsCount,
         status: 'new',
@@ -565,6 +628,13 @@ export function CartDrawer({
                   />
                 </div>
 
+                {!storeOpen && (
+                  <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs font-semibold text-[#92400E] flex items-center gap-2">
+                    <Clock className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>{effectiveClosedMsg}</span>
+                  </div>
+                )}
+
                 {orderType === 'delivery' && (
                   <div>
                     <label className="block text-xs font-semibold text-[#57534E] mb-1">
@@ -583,24 +653,47 @@ export function CartDrawer({
                   </div>
                 )}
 
-                {orderType !== 'pickup' && (
+                {orderType === 'delivery' && (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="block text-xs font-semibold text-[#57534E]">
+                        العنوان الكامل وأقرب نقطة دالة
+                      </label>
+                      {customerProfile?.deliveryAddress &&
+                        deliveryAddress.trim() === customerProfile.deliveryAddress.trim() && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#15803D]">
+                            <MapPin className="w-3 h-3" aria-hidden="true" />
+                            <span>عنوانك المحفوظ</span>
+                          </span>
+                        )}
+                    </div>
+                    <input
+                      type="text"
+                      required
+                      maxLength={200}
+                      value={deliveryAddress}
+                      onChange={(e) => setDeliveryAddress(e.target.value)}
+                      placeholder="المنصور، شارع الأميرات، قرب..."
+                      className="w-full px-3.5 py-2.5 text-sm bg-[#FAF9F7] border border-[#E7E5E4] rounded-lg focus:outline-none focus:border-[#9A5B25]"
+                    />
+                    <p className="text-[11px] text-[#78716C]">
+                      يتم حفظ رقم الهاتف والعنوان تلقائياً لتسهيل طلباتك القادمة.
+                    </p>
+                  </div>
+                )}
+
+                {orderType === 'dine_in' && (
                   <div>
                     <label className="block text-xs font-semibold text-[#57534E] mb-1">
-                      {orderType === 'delivery'
-                        ? 'العنوان الكامل وأقرب نقطة دالة'
-                        : 'رقم الطاولة'}
+                      رقم الطاولة
                     </label>
                     <input
                       type="text"
                       required
                       maxLength={200}
-                      value={addressOrTable}
-                      onChange={(e) => setAddressOrTable(e.target.value)}
-                      placeholder={
-                        orderType === 'delivery'
-                          ? 'المنصور، شارع الأميرات، قرب...'
-                          : 'مثال: طاولة رقم 4'
-                      }
+                      value={tableNumber}
+                      onChange={(e) => setTableNumber(e.target.value)}
+                      placeholder="مثال: طاولة رقم 4"
                       className="w-full px-3.5 py-2.5 text-sm bg-[#FAF9F7] border border-[#E7E5E4] rounded-lg focus:outline-none focus:border-[#9A5B25]"
                     />
                   </div>
@@ -719,14 +812,16 @@ export function CartDrawer({
               ) : (
                 <button
                   type="submit"
-                  disabled={submitting || !settings.isOpen || belowMinimum || !customerUser}
+                  disabled={submitting || !storeOpen || belowMinimum || !customerUser}
                   className="w-full min-h-[48px] px-5 py-3 bg-[#1C1917] hover:bg-[#9A5B25] disabled:bg-[#D6D3D1] disabled:text-[#78716C] text-white text-sm font-bold rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <MessageCircle className="w-4 h-4" aria-hidden="true" />
                   <span>
                     {submitting
                       ? 'جاري تجهيز الطلب...'
-                      : 'تأكيد وإرسال الطلب عبر واتساب'}
+                      : !storeOpen
+                        ? 'المقهى مغلق حالياً'
+                        : 'تأكيد وإرسال الطلب عبر واتساب'}
                   </span>
                 </button>
               )}

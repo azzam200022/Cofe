@@ -46,6 +46,22 @@
           "type": "boolean",
           "description": "Whether the cafe is currently accepting orders."
         },
+        "autoWorkingHours": {
+          "type": "boolean",
+          "description": "Whether to automatically open and close based on daily schedule."
+        },
+        "openTime": {
+          "type": "string",
+          "maxLength": 5,
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+          "description": "Daily opening time in 24h HH:mm format."
+        },
+        "closeTime": {
+          "type": "string",
+          "maxLength": 5,
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+          "description": "Daily closing time in 24h HH:mm format."
+        },
         "workingHours": {
           "type": "string",
           "maxLength": 100,
@@ -333,6 +349,40 @@
         }
       },
       "required": ["email", "createdAt"]
+    },
+    "CustomerProfile": {
+      "title": "CustomerProfile",
+      "description": "Saved customer contact details and default delivery address for fast checkout.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 25
+        },
+        "deliveryAddress": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "fullName", "phone", "deliveryAddress", "updatedAt"]
     }
   },
   "firestore": {
@@ -351,6 +401,10 @@
     "/orders/{orderId}": {
       "schema": { "$ref": "#/entities/Order" },
       "description": "Customer orders containing PII; read/update/delete restricted strictly to admins."
+    },
+    "/customerProfiles/{profileId}": {
+      "schema": { "$ref": "#/entities/CustomerProfile" },
+      "description": "Customer saved delivery address and phone; strictly owner/admin accessible."
     },
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminUser" },
